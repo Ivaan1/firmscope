@@ -60,6 +60,14 @@ def analyze(
             raise typer.Exit(1)
         extraction = result.to_dict()
         rootfs = [Path(p) for p in result.rootfs]
+        if result.missing_tools:
+            typer.secho(
+                "Aviso: a binwalk le faltan extractores: " + ", ".join(result.missing_tools)
+                + " (ver scripts/instalar-dependencias-wsl.sh)",
+                fg=typer.colors.YELLOW, err=True,
+            )
+        for failed in result.failed_extractions:
+            typer.secho(f"Aviso: binwalk no pudo extraer {failed}", fg=typer.colors.YELLOW, err=True)
     else:
         rootfs = locate_rootfs(entrada)
 

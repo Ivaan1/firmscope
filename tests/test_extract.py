@@ -145,3 +145,52 @@ def test_extract_refuses_non_empty_dest(monkeypatch, tmp_path):
     monkeypatch.setattr(ex, "binwalk_version", lambda exe: "3.1.0")
     with pytest.raises(ex.BinwalkError, match="no está vacío"):
         ex.run_binwalk(tmp_path / "fw.img", dest)
+
+
+# --- Diagnóstico de extractores (salida real de binwalk 3.1.0) ---------------
+
+BINWALK_STDERR = (
+    "[2026-10-24T17:20:11Z ERROR binwalk::extractors::common] Failed to execute command "
+    'sasquatch["/x/fw.img.extracted/0/squashfs_0.sqsh"]: No such file or directory (os error 2)\n'
+    "[2026-10-24T17:20:11Z ERROR binwalk::extractors::common] Failed to spawn external "
+    "extractor for 'squashfs' signature: No such file or directory (os error 2)\n"
+)
+
+
+def test_missing_tools_from_stderr():
+    assert ex.missing_tools(BINWALK_STDERR) == ["sasquatch"]
+    assert ex.missing_tools("") == []
+
+
+def test_failed_extractions_from_log(tmp_path):
+    log = tmp_path / "binwalk.json"
+    log.write_text(
+        '[{"Analysis": {"file_path": "/x/fw.img",'
+        ' "file_map": [{"id": "a1", "name": "squashfs"}, {"id": "b2", "name": "gzip"}],'
+        ' "extractions": {"a1": {"success": false}, "b2": {"success": true}}}}]'
+    )
+    assert ex.failed_extractions(log) == ["squashfs en /x/fw.img"]
+    assert ex.failed_extractions(tmp_path / "no-existe.json") == []
+
+
+def test_failed_extractions_with_concatenated_log(tmp_path):
+    # Con -M binwalk escribe un documento JSON por fichero, seguidos.
+    log = tmp_path / "binwalk.json"
+    log.write_text(
+        '[\n{"Analysis": {"file_path": "/x/sd.img", "file_map": [{"id": "a", "name": "mbr"}],'
+        ' "extractions": {"a": {"success": true}}}}\n]\n'
+        '[\n{"Analysis": {"file_path": "/x/part0", "file_map": [{"id": "b", "name": "ext"}],'
+        ' "extractions": {"b": {"success": false}}}}\n]\n'
+    )
+    assert ex.failed_extractions(log) == ["ext en /x/part0"]
+
+
+def test_locate_rootfs_without_empty_dirs(tmp_path):
+    # Lo que deja tsk_recover al extraer un ext4: sin dev/, proc/, tmp/...
+    root = tmp_path / "rootfs"
+    (root / "etc").mkdir(parents=True)
+    (root / "bin").mkdir()
+    (root / "etc" / "passwd").write_text("root:x:0:0::/root:/bin/sh\n")
+    (root / "etc" / "inittab").write_text("::sysinit:/etc/init.d/rcS\n")
+    (root / "bin" / "busybox").write_bytes(b"\x7fELF")
+    assert ex.locate_rootfs(tmp_path) == [root]

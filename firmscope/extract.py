@@ -15,6 +15,7 @@ El firmware es una entrada NO confiable:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -46,6 +47,9 @@ class ExtractionResult:
     binwalk_version: str
     log_path: str | None = None
     stderr_tail: str = ""
+    # binwalk sale con 0 aunque falte un extractor externo; lo detectamos aparte.
+    missing_tools: list[str] = field(default_factory=list)
+    failed_extractions: list[str] = field(default_factory=list)
     rootfs: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -127,7 +131,51 @@ def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Extr
         binwalk_version=version,
         log_path=str(log_path) if log_path.exists() else None,
         stderr_tail=proc.stderr.strip()[-2000:],
+        missing_tools=missing_tools(proc.stderr),
+        failed_extractions=failed_extractions(log_path),
     )
+
+
+_MISSING_TOOL_RE = re.compile(r"Failed to execute command (\S+?)\[.*?No such file or directory")
+
+
+def missing_tools(stderr: str) -> list[str]:
+    """Extractores externos que binwalk intentó lanzar y no encontró."""
+    return sorted(set(_MISSING_TOOL_RE.findall(stderr)))
+
+
+def failed_extractions(log_path: Path) -> list[str]:
+    """Firmas que binwalk reconoció pero no pudo extraer, según su log JSON.
+
+    Con -M binwalk escribe un documento JSON por cada fichero analizado, uno
+    detrás de otro, así que el log no es un único JSON válido.
+    """
+    try:
+        text = log_path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    decoder = json.JSONDecoder()
+    entries: list = []
+    pos = 0
+    while pos < len(text):
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            break
+        try:
+            doc, pos = decoder.raw_decode(text, pos)
+        except ValueError:
+            break
+        entries.extend(doc if isinstance(doc, list) else [doc])
+
+    failed = []
+    for entry in entries:
+        analysis = entry.get("Analysis", {}) if isinstance(entry, dict) else {}
+        names = {s.get("id"): s.get("name", "?") for s in analysis.get("file_map", [])}
+        for sig_id, ext in analysis.get("extractions", {}).items():
+            if not ext.get("success"):
+                failed.append(f"{names.get(sig_id, '?')} en {analysis.get('file_path', '?')}")
+    return failed
 
 
 def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
@@ -160,15 +208,19 @@ def _is_real_dir(path: Path) -> bool:
 def rootfs_score(path: Path) -> int:
     """Puntuación heurística de "parece la raíz de un Linux". 0 = no lo es.
 
-    Requiere etc/ como directorio real, al menos _MIN_MARKERS directorios
-    típicos de la raíz (pueden ser enlaces, p. ej. bin -> usr/bin) y algún
-    fichero característico. No sigue enlaces para decidir.
+    Requiere etc/ como directorio real y algún fichero característico, y
+    además una de dos: al menos _MIN_MARKERS directorios típicos de la raíz
+    (pueden ser enlaces, p. ej. bin -> usr/bin), o dos ficheros
+    característicos junto a bin/, sbin/ o usr/. Lo segundo cubre extractores
+    como tsk_recover (ext4), que no crean los directorios vacíos (dev, proc,
+    tmp...). No sigue enlaces para decidir.
     """
     if not _is_real_dir(path / "etc"):
         return 0
     markers = sum(_lexists(path / m) for m in _ROOTFS_MARKERS)
     evidence = sum(_lexists(path / e) for e in _ROOTFS_EVIDENCE)
-    if markers < _MIN_MARKERS or evidence == 0:
+    has_bin = any(_lexists(path / d) for d in ("bin", "sbin", "usr"))
+    if evidence == 0 or not (markers >= _MIN_MARKERS or (evidence >= 2 and has_bin)):
         return 0
     return markers + 2 * evidence
 
