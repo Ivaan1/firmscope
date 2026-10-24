@@ -1,0 +1,46 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+ENV/
+
+# Cachés y artefactos de Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Imágenes de firmware (nunca al repositorio)
+*.img
+*.bin
+*.zip
+*.7z
+*.gz
+*.xz
+
+# Directorios de extracción y salida
+*.extracted/
+_*.extracted/
+extracted/
+extractions/
+out/
+output/
+salida/
+reports/
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
