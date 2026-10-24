@@ -23,7 +23,7 @@ import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Iterator
+from typing import Iterator, Mapping
 
 DEFAULT_TIMEOUT = 900
 MAX_SYMLINK_HOPS = 40
@@ -251,12 +251,18 @@ def locate_rootfs(root: str | Path) -> list[Path]:
 # Acceso seguro al contenido del rootfs (para los analizadores)
 # --------------------------------------------------------------------------
 
-def resolve_in_rootfs(rootfs: str | Path, path: str | PurePosixPath) -> Path | None:
+def resolve_in_rootfs(
+    rootfs: str | Path, path: str | PurePosixPath, links: Mapping[str, str] | None = None
+) -> Path | None:
     """Resuelve `path` dentro del rootfs con semántica de chroot.
 
     Los enlaces absolutos se interpretan relativos a la raíz del rootfs y
     los ".." no pueden subir por encima de ella. Devuelve la ruta real en el
     sistema del analista, o None si no existe o hay un bucle de enlaces.
+
+    `links` (ruta del rootfs -> destino) añade enlaces que no están en disco,
+    p. ej. los que tsk_recover convirtió en ficheros normales y que se
+    recuperan con debugfs (ver firmscope.metadata).
     """
     root = Path(rootfs)
     pending = list(PurePosixPath("/", str(path).replace("\\", "/")).parts[1:])
@@ -271,15 +277,18 @@ def resolve_in_rootfs(rootfs: str | Path, path: str | PurePosixPath) -> Path | N
                 resolved.pop()
             continue
         candidate = root.joinpath(*resolved, part)
-        try:
-            st = candidate.lstat()
-        except OSError:
-            return None
-        if stat.S_ISLNK(st.st_mode):
+        target = links.get("/" + "/".join([*resolved, part])) if links else None
+        if target is None:
+            try:
+                st = candidate.lstat()
+            except OSError:
+                return None
+            if stat.S_ISLNK(st.st_mode):
+                target = os.readlink(candidate)
+        if target is not None:
             hops += 1
             if hops > MAX_SYMLINK_HOPS:
                 return None
-            target = os.readlink(candidate)
             target_parts = list(PurePosixPath(target.replace("\\", "/")).parts)
             if target_parts and target_parts[0] == "/":
                 resolved = []
@@ -320,12 +329,17 @@ def walk_rootfs(rootfs: str | Path) -> Iterator[tuple[str, Path]]:
             yield "/" + rel, local
 
 
-def read_file_safe(rootfs: str | Path, path: str, max_bytes: int = 16 * 1024 * 1024) -> bytes | None:
+def read_file_safe(
+    rootfs: str | Path,
+    path: str,
+    max_bytes: int = 16 * 1024 * 1024,
+    links: Mapping[str, str] | None = None,
+) -> bytes | None:
     """Lee un fichero regular del rootfs, resolviendo enlaces con semántica de chroot.
 
     Devuelve None si no existe, no es un fichero regular o sale del rootfs.
     """
-    local = resolve_in_rootfs(rootfs, path)
+    local = resolve_in_rootfs(rootfs, path, links)
     if local is None:
         return None
     try:
