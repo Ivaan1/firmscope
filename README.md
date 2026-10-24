@@ -27,28 +27,38 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 
 ### Instalar binwalk v3
 
-binwalk v3 funciona mejor en Linux. En Windows se recomienda usar WSL (Ubuntu).
+binwalk v3 funciona mejor en Linux. En Windows se recomienda usar WSL (Ubuntu 24.04).
+
+Instalar solo binwalk (`cargo install binwalk`) no basta. binwalk extrae por sí mismo
+unos pocos formatos (gzip, xz, MBR...), y para squashfs, ext4, FAT, jffs2, UBI o zip llama
+a programas externos (`sasquatch`, `tsk_recover`, `7z`, `jefferson`...). Si falta alguno,
+binwalk lo apunta en su log y termina con código 0 como si todo hubiera ido bien.
+FirmScope lo detecta y avisa de qué herramienta falta.
+
+El script del repo instala binwalk y todos sus extractores (pide la contraseña de sudo):
 
 ```bash
-# Dependencias de compilación (Debian/Ubuntu)
-sudo apt install build-essential libfontconfig1-dev liblzma-dev
-# Rust y binwalk
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-cargo install binwalk
+bash scripts/instalar-dependencias-wsl.sh
 ```
 
-Para que binwalk pueda extraer todos los formatos (squashfs, ext4, ubi, jffs2...)
-necesita herramientas externas. El repositorio oficial
-([ReFirmLabs/binwalk](https://github.com/ReFirmLabs/binwalk)) incluye un script que las
-instala: `dependencies/ubuntu.sh`. También hay una imagen Docker oficial con todo incluido.
-
-Comprueba la versión:
+Está basado en `dependencies/ubuntu.sh` del repositorio oficial
+([ReFirmLabs/binwalk](https://github.com/ReFirmLabs/binwalk)). Verifica el hash del
+paquete de sasquatch e instala jefferson y ubi_reader con pipx en lugar de usar
+`pip --break-system-packages`. Al terminar, abre una terminal nueva y comprueba:
 
 ```bash
 binwalk --version
 ```
 
 Si binwalk no está en el `PATH`, indica su ruta en la variable `FIRMSCOPE_BINWALK`.
+
+### Limitación conocida: particiones ext4
+
+Para ext4 binwalk usa `tsk_recover`, que recupera el contenido de los ficheros pero
+convierte los enlaces simbólicos en ficheros normales, pierde permisos y propietario y
+no crea los directorios vacíos. Con squashfs (sasquatch) los permisos y los enlaces se
+conservan. Los analizadores que dependan de permisos (setuid, escritura para todos) no
+darán resultados fiables sobre rootfs que vengan de una partición ext4.
 
 ## Instalación
 
@@ -118,5 +128,6 @@ firmscope/
   report.py       M6
   analyzers/      M3 (registro de analizadores)
 tests/            pytest
+scripts/          Instalación de dependencias en WSL
 docs/evidencias/  Capturas y salidas para las entregas
 ```
