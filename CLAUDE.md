@@ -10,7 +10,8 @@ trazado (regla, módulo, severidad, ruta, evidencia).
 
 ## Módulos
 - M1 ingesta (`firmscope/ingest.py`)
-- M2 extracción (`firmscope/extract.py`): binwalk v3 por CLI + localización de rootfs
+- M2 extracción (`firmscope/extract.py`): binwalk v3 por CLI + localización de rootfs;
+  metadatos del rootfs en `firmscope/metadata.py`
 - M3 análisis estático (`firmscope/analyzers/`): analizadores registrados con `@register`
 - M4 análisis OTA (pendiente)
 - M5 triaje con IA, opcional (pendiente; config en `.env`, ver `.env.example`)
@@ -24,8 +25,11 @@ trazado (regla, módulo, severidad, ruta, evidencia).
 ## Reglas del proyecto
 - El firmware es entrada NO confiable: no ejecutar nada del firmware, no seguir enlaces
   simbólicos fuera del rootfs, leer solo ficheros regulares. Los analizadores acceden al
-  rootfs únicamente con `walk_rootfs`, `resolve_in_rootfs` y `read_file_safe` de
-  `firmscope/extract.py`.
+  rootfs únicamente a través de `RootfsContext` (`firmscope/analyzers/__init__.py`):
+  `ctx.entries()` para permisos/propietarios/enlaces y `ctx.read()` para leer ficheros.
+- No fiarse de los permisos del disco: para rootfs sacados de ext4, tsk_recover los pierde
+  y los metadatos buenos vienen de debugfs (`firmscope/metadata.py`). Si
+  `ctx.meta.owners_known` es False, uid/gid son None.
 - Las rutas en los hallazgos son relativas a la raíz del rootfs (`/etc/shadow`).
 - Nunca meter claves, credenciales ni imágenes de firmware en el repo.
 - Código y documentación en español.

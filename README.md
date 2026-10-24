@@ -52,13 +52,22 @@ binwalk --version
 
 Si binwalk no está en el `PATH`, indica su ruta en la variable `FIRMSCOPE_BINWALK`.
 
-### Limitación conocida: particiones ext4
+### Permisos, propietarios y enlaces en particiones ext4
 
 Para ext4 binwalk usa `tsk_recover`, que recupera el contenido de los ficheros pero
 convierte los enlaces simbólicos en ficheros normales, pierde permisos y propietario y
-no crea los directorios vacíos. Con squashfs (sasquatch) los permisos y los enlaces se
-conservan. Los analizadores que dependan de permisos (setuid, escritura para todos) no
-darán resultados fiables sobre rootfs que vengan de una partición ext4.
+no crea los directorios vacíos. Un binario setuid, por ejemplo, queda en disco como un
+fichero normal con permisos `644`.
+
+Por eso FirmScope no se fía del disco en ese caso: localiza la imagen ext de la que salió
+el rootfs y lee sus metadatos con `debugfs` (paquete e2fsprogs, que Ubuntu trae de
+serie). debugfs abre la imagen en solo lectura, no monta nada y no necesita root. Así se
+recuperan el modo completo (setuid, setgid, sticky), el uid y el gid y el destino de cada
+enlace. Si no hay debugfs, FirmScope usa lo que hay en disco y lo avisa en el informe.
+
+Con squashfs los permisos y los enlaces sí se conservan al extraer, pero los propietarios
+no: sin root, todos los ficheros quedan a nombre de quien ejecuta el análisis. En ese caso
+el informe indica que los propietarios son desconocidos.
 
 ## Instalación
 
@@ -85,6 +94,8 @@ En `--out` quedan:
 - `report.json` y `report.md`: el informe.
 - `extracted/`: lo que extrajo binwalk (solo con imágenes).
 - `binwalk.json`: el log de binwalk, para trazabilidad.
+- `metadata-N.json`: inventario de cada rootfs con tipo, permisos, propietario y destino
+  de los enlaces de cada fichero.
 
 El directorio `extracted/` debe estar vacío o no existir; usa un `--out` distinto para
 cada análisis. Códigos de salida: `0` correcto, `1` error de ingesta o extracción,
@@ -99,6 +110,9 @@ El firmware se trata como entrada no confiable:
 - Los recorridos no siguen enlaces simbólicos. Al resolver rutas dentro del rootfs, los
   enlaces se interpretan como en un chroot: ninguna ruta puede salir del rootfs.
 - Solo se leen ficheros regulares (no FIFOs ni nodos de dispositivo).
+- debugfs se ejecuta en solo lectura, con tiempo límite y con límites de entradas y
+  profundidad. Los comandos se le dan por número de inodo, de modo que ningún nombre de
+  fichero del firmware llega a su línea de comandos.
 - Las imágenes de firmware y los directorios de extracción están en `.gitignore`.
 
 ## Tests
@@ -125,6 +139,7 @@ firmscope/
   findings.py     Modelo de hallazgo y severidades
   ingest.py       M1
   extract.py      M2 + acceso seguro al rootfs
+  metadata.py     Permisos, propietarios y enlaces (debugfs para ext4)
   report.py       M6
   analyzers/      M3 (registro de analizadores)
 tests/            pytest
