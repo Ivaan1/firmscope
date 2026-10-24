@@ -1,0 +1,90 @@
+"""CLI de FirmScope."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+
+from firmscope import __version__
+from firmscope import analyzers
+from firmscope.extract import DEFAULT_TIMEOUT, BinwalkError, extract, locate_rootfs
+from firmscope.ingest import KIND_IMAGE, IngestError, ingest
+from firmscope.report import build_report, write_json, write_markdown
+
+app = typer.Typer(
+    help="FirmScope: análisis de seguridad de firmware de consolas portátiles clon.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+
+
+def _version(value: bool) -> None:
+    if value:
+        typer.echo(f"FirmScope {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(False, "--version", callback=_version, is_eager=True, help="Muestra la versión."),
+) -> None:
+    """FirmScope: análisis de seguridad de firmware de consolas portátiles clon."""
+
+
+@app.command()
+def analyze(
+    entrada: Path = typer.Argument(..., exists=True, help="Imagen de firmware o directorio con el rootfs ya extraído."),
+    out: Path = typer.Option(..., "--out", "-o", help="Directorio de salida (informes y extracción)."),
+    timeout: int = typer.Option(DEFAULT_TIMEOUT, help="Tiempo máximo de binwalk, en segundos."),
+) -> None:
+    """Ingesta, extracción, análisis estático e informe."""
+    out.mkdir(parents=True, exist_ok=True)
+
+    try:
+        info = ingest(entrada)
+    except IngestError as exc:
+        typer.secho(f"Error de ingesta: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    typer.echo(f"[M1] {info.kind}: {info.path} ({info.file_type})")
+    if info.sha256:
+        typer.echo(f"     SHA-256 {info.sha256}")
+
+    extraction = None
+    if info.kind == KIND_IMAGE:
+        typer.echo("[M2] Extrayendo con binwalk v3...")
+        try:
+            result = extract(entrada, out / "extracted", timeout=timeout)
+        except BinwalkError as exc:
+            typer.secho(f"Error de extracción: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1)
+        extraction = result.to_dict()
+        rootfs = [Path(p) for p in result.rootfs]
+    else:
+        rootfs = locate_rootfs(entrada)
+
+    for r in rootfs:
+        typer.echo(f"[M2] rootfs: {r}")
+
+    typer.echo(f"[M3] Analizadores registrados: {len(analyzers.REGISTRY)}")
+    findings, errors = analyzers.run_analyzers(rootfs)
+
+    report = build_report(
+        ingest=info.to_dict(),
+        findings=findings,
+        rootfs=[str(r) for r in rootfs],
+        extraction=extraction,
+        analyzers=list(analyzers.REGISTRY),
+        errors=errors,
+    )
+    json_path = write_json(report, out / "report.json")
+    md_path = write_markdown(report, out / "report.md")
+    typer.echo(f"[M6] {report['summary']['total']} hallazgos -> {json_path} , {md_path}")
+
+    if not rootfs:
+        typer.secho("Aviso: no se localizó ningún rootfs Linux.", fg=typer.colors.YELLOW, err=True)
+        raise typer.Exit(2)
+
+
+if __name__ == "__main__":
+    app()
