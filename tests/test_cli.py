@@ -16,7 +16,9 @@ def test_analyze_rootfs_directory(rootfs, tmp_path):
     assert result.exit_code == 0, result.output
     data = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert data["input"]["kind"] == "rootfs_dir"
-    assert data["rootfs"] == [str(rootfs)]
+    assert [r["path"] for r in data["rootfs"]] == [str(rootfs)]
+    assert data["rootfs"][0]["metadata_source"] == "lstat"
+    assert (out / "metadata-0.json").exists()
     assert (out / "report.md").exists()
 
 
@@ -24,7 +26,8 @@ def test_analyze_runs_registered_analyzers(rootfs, tmp_path, monkeypatch):
     monkeypatch.setattr(analyzers, "REGISTRY", {})
 
     @analyzers.register("TEST-001")
-    def _rule(root):
+    def _rule(ctx):
+        assert ctx.read("/etc/passwd").startswith(b"root:")
         return [Finding("TEST-001", "M3", Severity.HIGH, "Prueba", "/etc/shadow", "root::")]
 
     out = tmp_path / "out"

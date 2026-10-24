@@ -15,12 +15,13 @@ from typing import Iterable
 
 from firmscope import __version__
 from firmscope.findings import Finding, Severity, sort_findings
+from firmscope.metadata import RootfsMetadata
 
 
 def build_report(
     ingest: dict,
     findings: Iterable[Finding],
-    rootfs: Iterable[str] = (),
+    rootfs: Iterable[dict | str] = (),
     extraction: dict | None = None,
     analyzers: Iterable[str] = (),
     errors: Iterable[str] = (),
@@ -32,7 +33,7 @@ def build_report(
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "input": ingest,
         "extraction": extraction,
-        "rootfs": list(rootfs),
+        "rootfs": [r if isinstance(r, dict) else {"path": str(r)} for r in rootfs],
         "analyzers": list(analyzers),
         "errors": list(errors),
         "summary": {s.value: counts.get(s, 0) for s in Severity} | {"total": len(ordered)},
@@ -87,7 +88,17 @@ def render_markdown(report: dict) -> str:
         ]
 
     lines += ["", "## Rootfs analizados", ""]
-    lines += [f"- `{r}`" for r in report["rootfs"]] or ["_No se localizó ningún rootfs._"]
+    if not report["rootfs"]:
+        lines.append("_No se localizó ningún rootfs._")
+    for r in report["rootfs"]:
+        lines.append(f"- `{r['path']}`")
+        if r.get("metadata_source") == "debugfs":
+            lines.append(f"  - Metadatos leídos con debugfs de `{r.get('metadata_image')}`")
+        elif r.get("metadata_source"):
+            lines.append("  - Metadatos leídos del disco; propietarios desconocidos")
+        if "entries" in r:
+            lines.append(f"  - {r['entries']} entradas, {r.get('symlinks', 0)} enlaces simbólicos")
+        lines += [f"  - Aviso: {_cell(w)}" for w in r.get("warnings", [])]
 
     summary = report["summary"]
     lines += ["", "## Resumen", "", "| Severidad | Hallazgos |", "|---|---|"]
@@ -125,6 +136,12 @@ def render_markdown(report: dict) -> str:
             if f.get("recommendation"):
                 lines += ["", f"**Recomendación:** {f['recommendation']}"]
     return "\n".join(lines) + "\n"
+
+
+def write_metadata(meta: RootfsMetadata, path: str | Path) -> Path:
+    """Inventario completo del rootfs (permisos, propietarios, enlaces), como evidencia."""
+    data = meta.summary() | {"files": [meta.entries[p].to_dict() for p in sorted(meta.entries)]}
+    return write_json(data, path)
 
 
 def write_markdown(report: dict, path: str | Path) -> Path:

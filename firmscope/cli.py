@@ -10,7 +10,8 @@ from firmscope import __version__
 from firmscope import analyzers
 from firmscope.extract import DEFAULT_TIMEOUT, BinwalkError, extract, locate_rootfs
 from firmscope.ingest import KIND_IMAGE, IngestError, ingest
-from firmscope.report import build_report, write_json, write_markdown
+from firmscope.metadata import SOURCE_DEBUGFS, collect_metadata
+from firmscope.report import build_report, write_json, write_markdown, write_metadata
 
 app = typer.Typer(
     help="FirmScope: análisis de seguridad de firmware de consolas portátiles clon.",
@@ -71,16 +72,27 @@ def analyze(
     else:
         rootfs = locate_rootfs(entrada)
 
-    for r in rootfs:
-        typer.echo(f"[M2] rootfs: {r}")
+    contexts = []
+    for i, r in enumerate(rootfs):
+        meta = collect_metadata(
+            r,
+            extraction_root=out / "extracted" if info.kind == KIND_IMAGE else None,
+            trusted_images=[info.path] if info.kind == KIND_IMAGE else (),
+        )
+        origin = f"debugfs sobre {meta.image}" if meta.source == SOURCE_DEBUGFS else "disco"
+        typer.echo(f"[M2] rootfs: {r} (metadatos: {origin}, {len(meta.entries)} entradas)")
+        for warning in meta.warnings:
+            typer.secho(f"Aviso: {warning}", fg=typer.colors.YELLOW, err=True)
+        write_metadata(meta, out / f"metadata-{i}.json")
+        contexts.append(analyzers.RootfsContext(r, meta))
 
     typer.echo(f"[M3] Analizadores registrados: {len(analyzers.REGISTRY)}")
-    findings, errors = analyzers.run_analyzers(rootfs)
+    findings, errors = analyzers.run_analyzers(contexts)
 
     report = build_report(
         ingest=info.to_dict(),
         findings=findings,
-        rootfs=[str(r) for r in rootfs],
+        rootfs=[{"path": str(c.path), **c.meta.summary()} for c in contexts],
         extraction=extraction,
         analyzers=list(analyzers.REGISTRY),
         errors=errors,
