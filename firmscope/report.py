@@ -1,0 +1,133 @@
+"""M6 · Informe.
+
+Exporta los resultados a JSON y Markdown, con los hallazgos ordenados por
+severidad (más grave primero). HTML y dashboard llegan en la entrega final.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from firmscope import __version__
+from firmscope.findings import Finding, Severity, sort_findings
+
+
+def build_report(
+    ingest: dict,
+    findings: Iterable[Finding],
+    rootfs: Iterable[str] = (),
+    extraction: dict | None = None,
+    analyzers: Iterable[str] = (),
+    errors: Iterable[str] = (),
+) -> dict:
+    ordered = sort_findings(findings)
+    counts = Counter(f.severity for f in ordered)
+    return {
+        "tool": {"name": "FirmScope", "version": __version__},
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "input": ingest,
+        "extraction": extraction,
+        "rootfs": list(rootfs),
+        "analyzers": list(analyzers),
+        "errors": list(errors),
+        "summary": {s.value: counts.get(s, 0) for s in Severity} | {"total": len(ordered)},
+        "findings": [f.to_dict() for f in ordered],
+    }
+
+
+def write_json(report: dict, path: str | Path) -> Path:
+    path = Path(path)
+    path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def _cell(text: object) -> str:
+    """Texto seguro para una celda de tabla Markdown."""
+    # En tablas GFM "\|" se respeta incluso dentro de `código`; las barras
+    # invertidas no se duplican porque dentro de `código` se verían literales.
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _fence(text: str) -> str:
+    """Bloque de código con una valla más larga que cualquier racha de ` del texto."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{text}\n{fence}"
+
+
+def render_markdown(report: dict) -> str:
+    inp = report["input"]
+    lines = [
+        "# Informe FirmScope",
+        "",
+        f"Generado: {report['generated_at']} · FirmScope {report['tool']['version']}",
+        "",
+        "## Entrada",
+        "",
+        "| Campo | Valor |",
+        "|---|---|",
+    ]
+    for key in ("path", "kind", "file_type", "size", "md5", "sha256"):
+        if inp.get(key) is not None:
+            lines.append(f"| {key} | `{_cell(inp[key])}` |")
+
+    extraction = report.get("extraction")
+    if extraction:
+        lines += [
+            "",
+            "## Extracción",
+            "",
+            f"- binwalk {extraction.get('binwalk_version', '?')}, código de salida {extraction.get('returncode')}",
+            f"- Comando: `{_cell(' '.join(extraction.get('command', [])))}`",
+        ]
+
+    lines += ["", "## Rootfs analizados", ""]
+    lines += [f"- `{r}`" for r in report["rootfs"]] or ["_No se localizó ningún rootfs._"]
+
+    summary = report["summary"]
+    lines += ["", "## Resumen", "", "| Severidad | Hallazgos |", "|---|---|"]
+    lines += [f"| {s.value} | {summary[s.value]} |" for s in Severity]
+    lines.append(f"| **total** | **{summary['total']}** |")
+
+    if report.get("errors"):
+        lines += ["", "## Errores de análisis", ""]
+        lines += [f"- {_cell(e)}" for e in report["errors"]]
+
+    lines += ["", "## Hallazgos", ""]
+    findings = report["findings"]
+    if not findings:
+        lines.append("_Sin hallazgos._")
+    else:
+        lines += ["| # | Severidad | Regla | Módulo | Ruta | Título |", "|---|---|---|---|---|---|"]
+        for i, f in enumerate(findings, 1):
+            lines.append(
+                f"| {i} | {f['severity']} | {_cell(f['rule_id'])} | {_cell(f['module'])} "
+                f"| `{_cell(f['path'])}` | {_cell(f['title'])} |"
+            )
+        for i, f in enumerate(findings, 1):
+            lines += [
+                "",
+                f"### {i}. [{f['severity'].upper()}] {f['title']}",
+                "",
+                f"- **Regla:** {f['rule_id']} · **Módulo:** {f['module']}",
+                f"- **Ruta:** `{f['path']}`",
+            ]
+            if f.get("rootfs"):
+                lines.append(f"- **Rootfs:** `{f['rootfs']}`")
+            if f.get("description"):
+                lines += ["", f["description"]]
+            lines += ["", "**Evidencia:**", "", _fence(f["evidence"])]
+            if f.get("recommendation"):
+                lines += ["", f"**Recomendación:** {f['recommendation']}"]
+    return "\n".join(lines) + "\n"
+
+
+def write_markdown(report: dict, path: str | Path) -> Path:
+    path = Path(path)
+    path.write_text(render_markdown(report), encoding="utf-8")
+    return path
