@@ -22,7 +22,7 @@ _HOST_KEY = ("Si es una clave de host SSH, todas las consolas comparten identida
 _RECOMMENDATION = "Eliminar la clave del firmware y generar claves únicas en el primer arranque."
 
 
-@register("M3-KEY-001")
+@register("M3-KEY-001", cwe="CWE-321")
 def claves_privadas(ctx: RootfsContext) -> list[Finding]:
     """Claves privadas PEM/OpenSSH y claves de host de dropbear."""
     findings: list[Finding] = []

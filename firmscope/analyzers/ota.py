@@ -49,7 +49,7 @@ def _candidates(ctx: RootfsContext):
             yield entry.path
 
 
-@register("M3-OTA-001")
+@register("M3-OTA-001", cwe="CWE-494, CWE-319, CWE-295")
 def mecanismo_actualizacion(ctx: RootfsContext) -> list[Finding]:
     """Descargas por HTTP, TLS sin verificar e instalación de actualizaciones sin firma."""
     findings: list[Finding] = []

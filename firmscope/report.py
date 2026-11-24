@@ -142,7 +142,8 @@ def render_markdown(report: dict) -> str:
                 "",
                 f"### {i}. [{f['severity'].upper()}] {f['title']}",
                 "",
-                f"- **Regla:** {f['rule_id']} · **Módulo:** {f['module']}",
+                f"- **Regla:** {f['rule_id']} · **Módulo:** {f['module']}"
+                + (f" · **CWE:** {f['cwe']}" if f.get("cwe") else ""),
                 f"- **Ruta:** `{f['path']}`",
             ]
             if f.get("rootfs"):

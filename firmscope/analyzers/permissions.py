@@ -40,7 +40,7 @@ def _suid_severity(entry: FileMeta) -> Severity:
     return Severity.MEDIUM
 
 
-@register("M3-PERM-001")
+@register("M3-PERM-001", cwe="CWE-250")
 def binarios_setuid(ctx: RootfsContext) -> list[Finding]:
     """Ficheros con el bit setuid o setgid."""
     findings: list[Finding] = []
@@ -85,7 +85,7 @@ def _under(path: str, dirs: tuple[str, ...]) -> bool:
     return any(path == d or path.startswith(d + "/") for d in dirs)
 
 
-@register("M3-PERM-002")
+@register("M3-PERM-002", cwe="CWE-732")
 def escribibles_por_todos(ctx: RootfsContext) -> list[Finding]:
     """Ficheros y directorios con permiso de escritura para otros (o+w)."""
     findings: list[Finding] = []

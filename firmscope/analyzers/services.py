@@ -42,7 +42,7 @@ def _boot_files(ctx: RootfsContext):
             yield path
 
 
-@register("M3-SVC-001")
+@register("M3-SVC-001", cwe="CWE-1188, CWE-319")
 def servicios_remotos(ctx: RootfsContext) -> list[Finding]:
     """Servicios de acceso remoto que se lanzan en el arranque."""
     findings: list[Finding] = []
@@ -131,7 +131,7 @@ def _inittab_findings(text: str) -> list[Finding]:
     return findings
 
 
-@register("M3-SVC-002")
+@register("M3-SVC-002", cwe="CWE-306")
 def consola_sin_login(ctx: RootfsContext) -> list[Finding]:
     """Shell de root sin contraseña en consola serie o local (inittab, getty, systemd)."""
     findings: list[Finding] = []

@@ -66,16 +66,18 @@ class Analyzer:
     name: str
     module: str
     func: AnalyzerFunc
+    cwe: str = ""
 
 
 REGISTRY: dict[str, Analyzer] = {}
 
 
-def register(name: str, module: str = "M3") -> Callable[[AnalyzerFunc], AnalyzerFunc]:
+def register(name: str, module: str = "M3", cwe: str = "") -> Callable[[AnalyzerFunc], AnalyzerFunc]:
+    """Registra una regla. `cwe` son las debilidades CWE que cubre (p. ej. "CWE-798")."""
     def decorator(func: AnalyzerFunc) -> AnalyzerFunc:
         if name in REGISTRY:
             raise ValueError(f"Analizador duplicado: {name}")
-        REGISTRY[name] = Analyzer(name=name, module=module, func=func)
+        REGISTRY[name] = Analyzer(name=name, module=module, func=func, cwe=cwe)
         return func
 
     return decorator
@@ -93,7 +95,11 @@ def run_analyzers(contexts: Iterable[RootfsContext]) -> tuple[list[Finding], lis
         for analyzer in REGISTRY.values():
             try:
                 for finding in analyzer.func(ctx):
-                    findings.append(finding if finding.rootfs else replace(finding, rootfs=str(ctx.path)))
+                    if not finding.rootfs:
+                        finding = replace(finding, rootfs=str(ctx.path))
+                    if not finding.cwe and analyzer.cwe:
+                        finding = replace(finding, cwe=analyzer.cwe)
+                    findings.append(finding)
             except Exception as exc:  # noqa: BLE001 - aislamos fallos por analizador
                 log.exception("Fallo en el analizador %s", analyzer.name)
                 errors.append(f"{analyzer.name} en {ctx.path}: {exc}")

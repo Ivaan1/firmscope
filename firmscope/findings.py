@@ -51,6 +51,8 @@ class Finding:
     description: str = ""
     recommendation: str = ""
     rootfs: str = ""
+    # Debilidad CWE asociada a la regla (p. ej. "CWE-798"); la añade el registro de M3.
+    cwe: str = ""
 
     def __post_init__(self) -> None:
         # Permite construir con la severidad como texto ("high").

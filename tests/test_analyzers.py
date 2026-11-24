@@ -256,3 +256,13 @@ def test_tls_sin_verificar(rootfs):
     write(rootfs, "/etc/init.d/S90check", "#!/bin/sh\ncurl -k https://api.example.com/version\n")
     (finding,) = ota.mecanismo_actualizacion(ctx_for(rootfs))
     assert finding.title == "Descarga HTTPS sin verificar el certificado"
+
+
+def test_todas_las_reglas_tienen_cwe_y_llega_al_hallazgo(rootfs):
+    from firmscope.analyzers import run_analyzers
+
+    assert all(a.cwe.startswith("CWE-") for a in REGISTRY.values())
+    findings, errors = run_analyzers([ctx_for(rootfs)])
+    assert not errors
+    (finding,) = rules(findings, "M3-CRED-001")
+    assert finding.cwe == "CWE-258, CWE-916"

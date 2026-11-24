@@ -42,7 +42,7 @@ def _parse_colon_file(text: str) -> list[list[str]]:
     return rows
 
 
-@register("M3-CRED-001")
+@register("M3-CRED-001", cwe="CWE-258, CWE-916")
 def cuentas_debiles(ctx: RootfsContext) -> list[Finding]:
     """Cuentas sin contraseña, con hash débil o con el hash en /etc/passwd."""
     findings: list[Finding] = []
@@ -138,7 +138,7 @@ def _is_candidate(path: str) -> bool:
     return path.startswith(tuple(d + "/" for d in _CONFIG_DIRS)) or path.lower().endswith(_CONFIG_EXT)
 
 
-@register("M3-CRED-002")
+@register("M3-CRED-002", cwe="CWE-798")
 def secretos_en_claro(ctx: RootfsContext) -> list[Finding]:
     """Contraseñas, claves WiFi y tokens escritos en claro en scripts y configs."""
     findings: list[Finding] = []
