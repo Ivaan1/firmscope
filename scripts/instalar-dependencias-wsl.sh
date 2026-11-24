@@ -22,7 +22,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
     build-essential pkg-config git curl \
     python3-venv python3-pip pipx \
     7zip 7zip-standalone unzip tar cpio \
-    sleuthkit \
+    sleuthkit e2fsprogs squashfs-tools \
     zstd lz4 lzop unrar unyaffs cabextract srecord \
     device-tree-compiler \
     liblzo2-dev libucl-dev liblz4-dev libbz2-dev zlib1g-dev \

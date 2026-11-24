@@ -13,7 +13,7 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 | Módulo | Función | Estado |
 |---|---|---|
 | M1 · Ingesta | Acepta una imagen o un rootfs ya extraído; tipo de fichero, MD5 y SHA-256 | ✅ Base implementada |
-| M2 · Extracción | binwalk v3 recursivo y localización del/los rootfs Linux | ✅ Base implementada |
+| M2 · Extracción | Volcados de disco: tabla de particiones + debugfs/unsquashfs. Resto: binwalk v3. Localiza el/los rootfs Linux | ✅ Implementado |
 | M3 · Análisis estático | 8 reglas sobre el rootfs (ver abajo) | ✅ Implementado |
 | M4 · Análisis OTA | Mecanismo de actualización del firmware | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
 | M5 · Triaje con IA | Priorización asistida de hallazgos (opcional) | ⏳ Pendiente |
@@ -69,6 +69,24 @@ binwalk --version
 ```
 
 Si binwalk no está en el `PATH`, indica su ruta en la variable `FIRMSCOPE_BINWALK`.
+
+### Volcados de microSD o eMMC (imágenes de disco)
+
+binwalk v3 carga la imagen entera en memoria: con el volcado de una microSD de 16 GB se
+queda sin RAM y, aun así, termina con código 0. Por eso, si la imagen tiene una tabla de
+particiones (GPT o MBR), FirmScope no usa binwalk:
+
+1. Lee la tabla de particiones sin montar nada.
+2. Identifica el sistema de ficheros de cada partición por su firma. Los fabricantes
+   suelen marcarlas todas como "Microsoft basic data", así que el tipo no sirve.
+3. Extrae solo las particiones Linux, leyendo directamente de la imagen con un
+   desplazamiento: ext2/3/4 con `debugfs rdump` y squashfs con `unsquashfs -o`. No se
+   copia la partición ni se carga en memoria. Las FAT/exFAT (arranque, juegos) se omiten
+   y quedan anotadas en el informe.
+
+Los metadatos (permisos, setuid, propietarios y enlaces) se leen con debugfs de la misma
+partición. Si binwalk informa de que se ha quedado sin memoria con otro tipo de imagen,
+FirmScope lo trata como un error en lugar de dar un informe vacío.
 
 ### Permisos, propietarios y enlaces en particiones ext4
 
