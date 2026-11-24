@@ -79,13 +79,30 @@ def render_markdown(report: dict) -> str:
 
     extraction = report.get("extraction")
     if extraction:
-        lines += [
-            "",
-            "## Extracción",
-            "",
-            f"- binwalk {extraction.get('binwalk_version', '?')}, código de salida {extraction.get('returncode')}",
-            f"- Comando: `{_cell(' '.join(extraction.get('command', [])))}`",
-        ]
+        lines += ["", "## Extracción", ""]
+        if extraction.get("method") == "particiones":
+            lines += [
+                "Imagen de disco: se leyó la tabla de particiones y se extrajeron solo las "
+                "particiones Linux, sin binwalk.",
+                "",
+                "| Partición | Nombre | Inicio (bytes) | Tamaño | Sistema de ficheros | Acción |",
+                "|---|---|---|---|---|---|",
+            ]
+            for p in extraction.get("partitions", []):
+                lines.append(
+                    f"| p{p['index']} | {_cell(p.get('name') or '-')} | {p['start']} | "
+                    f"{p['size'] / 2**20:,.0f} MiB | {_cell(p['fs'])} | {_cell(p.get('action', ''))} |"
+                )
+            lines.append("")
+            for cmd in extraction.get("command", []):
+                lines.append(f"- Comando: `{_cell(cmd)}`")
+        else:
+            lines += [
+                f"- binwalk {extraction.get('binwalk_version', '?')}, código de salida {extraction.get('returncode')}",
+                f"- Comando: `{_cell(' '.join(extraction.get('command', [])))}`",
+            ]
+        for warning in extraction.get("warnings", []):
+            lines.append(f"- ⚠️ {_cell(warning)}")
 
     lines += ["", "## Rootfs analizados", ""]
     if not report["rootfs"]:

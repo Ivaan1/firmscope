@@ -442,9 +442,15 @@ def collect_metadata(
     extraction_root: str | Path | None = None,
     trusted_images: Iterable[str | Path] = (),
     timeout: int = DEBUGFS_TIMEOUT,
+    source: ExtSource | None = None,
 ) -> RootfsMetadata:
-    """Metadatos del rootfs: de la imagen ext con debugfs si se puede, si no de lstat."""
-    source = find_ext_source(rootfs, extraction_root, trusted_images) if extraction_root else None
+    """Metadatos del rootfs: de la imagen ext con debugfs si se puede, si no de lstat.
+
+    `source` indica directamente la imagen ext (p. ej. una partición de un volcado
+    de disco); si no se da, se busca en la estructura de salida de binwalk.
+    """
+    if source is None and extraction_root:
+        source = find_ext_source(rootfs, extraction_root, trusted_images)
     if source is None:
         return lstat_metadata(rootfs)
     try:

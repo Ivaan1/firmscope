@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterator, Mapping
 
+from firmscope.disk import FS_EXT, DiskError, extract_partitions, read_partitions
+
 DEFAULT_TIMEOUT = 900
 MAX_SYMLINK_HOPS = 40
 
@@ -51,6 +53,12 @@ class ExtractionResult:
     missing_tools: list[str] = field(default_factory=list)
     failed_extractions: list[str] = field(default_factory=list)
     rootfs: list[str] = field(default_factory=list)
+    # "binwalk" o "particiones" (imagen de disco, ver firmscope.disk)
+    method: str = "binwalk"
+    partitions: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    # rootfs -> imagen ext de la que sale (image, offset, subpath), para leer metadatos con debugfs
+    ext_sources: dict[str, dict] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -117,6 +125,14 @@ def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Extr
     except OSError as exc:
         raise BinwalkError(f"No se pudo ejecutar binwalk: {exc}") from exc
 
+    errors = binwalk_errors(proc.stderr)
+    if any("out of memory" in e.lower() for e in errors):
+        raise BinwalkError(
+            "binwalk se quedó sin memoria: carga la imagen entera en RAM. Si es el volcado de un "
+            "disco, comprueba que tiene una tabla de particiones legible; si no, extrae antes la "
+            f"partición del sistema. Error: {errors[0][:300]}"
+        )
+
     if proc.returncode != 0 and not any(dest.iterdir()):
         raise BinwalkError(
             f"binwalk terminó con código {proc.returncode} sin extraer nada: "
@@ -133,7 +149,16 @@ def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Extr
         stderr_tail=proc.stderr.strip()[-2000:],
         missing_tools=missing_tools(proc.stderr),
         failed_extractions=failed_extractions(log_path),
+        warnings=errors,
     )
+
+
+_ERROR_RE = re.compile(r"^\[[^\]]*\bERROR\b[^\]]*\]\s*(.+)$", re.MULTILINE)
+
+
+def binwalk_errors(stderr: str) -> list[str]:
+    """Errores que binwalk escribe en su log aunque termine con código 0."""
+    return [m.strip() for m in _ERROR_RE.findall(stderr)]
 
 
 _MISSING_TOOL_RE = re.compile(r"Failed to execute command (\S+?)\[.*?No such file or directory")
@@ -178,10 +203,54 @@ def failed_extractions(log_path: Path) -> list[str]:
     return failed
 
 
+def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
+    """Imagen de disco: extrae solo las particiones Linux, sin binwalk (ver firmscope.disk)."""
+    try:
+        disk = extract_partitions(image, dest, timeout=timeout)
+    except DiskError as exc:
+        raise BinwalkError(str(exc)) from exc
+    result = ExtractionResult(
+        image=str(image),
+        dest=str(dest),
+        command=[" ".join(c) for c in disk.commands],
+        returncode=0,
+        binwalk_version="no usado (imagen de disco)",
+        method="particiones",
+        partitions=[p.to_dict() for p in disk.partitions],
+        warnings=disk.warnings,
+    )
+    found = locate_rootfs(dest)
+    result.rootfs = [str(p) for p in found]
+    for rootfs in found:
+        for part in disk.partitions:
+            if part.fs != FS_EXT or not part.extracted_to:
+                continue
+            base = Path(part.extracted_to)
+            if rootfs == base or base in rootfs.parents:
+                rel = rootfs.relative_to(base).as_posix()
+                result.ext_sources[str(rootfs)] = {
+                    "image": str(Path(image).resolve()),
+                    "offset": part.start,
+                    "subpath": "/" if rel == "." else "/" + rel,
+                }
+    return result
+
+
 def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
-    """Extrae la imagen y localiza los rootfs. Punto de entrada de M2."""
-    result = run_binwalk(Path(image), Path(dest), timeout=timeout)
-    result.rootfs = [str(p) for p in locate_rootfs(Path(dest))]
+    """Extrae la imagen y localiza los rootfs. Punto de entrada de M2.
+
+    Si la imagen tiene tabla de particiones (volcado de una microSD) se extraen
+    las particiones Linux directamente; si no, se usa binwalk.
+    """
+    image, dest = Path(image), Path(dest)
+    try:
+        has_partitions = bool(read_partitions(image))
+    except (DiskError, OSError):
+        has_partitions = False
+    if has_partitions:
+        return extract_disk(image, dest, timeout=timeout)
+    result = run_binwalk(image, dest, timeout=timeout)
+    result.rootfs = [str(p) for p in locate_rootfs(dest)]
     return result
 
 

@@ -10,7 +10,7 @@ from firmscope import __version__
 from firmscope import analyzers
 from firmscope.extract import DEFAULT_TIMEOUT, BinwalkError, extract, locate_rootfs
 from firmscope.ingest import KIND_IMAGE, IngestError, ingest
-from firmscope.metadata import SOURCE_DEBUGFS, collect_metadata
+from firmscope.metadata import SOURCE_DEBUGFS, ExtSource, collect_metadata
 from firmscope.report import build_report, write_json, write_markdown, write_metadata
 
 app = typer.Typer(
@@ -33,6 +33,14 @@ def main(
     """FirmScope: análisis de seguridad de firmware de consolas portátiles clon."""
 
 
+def _ext_source(extraction: dict | None, rootfs: Path) -> ExtSource | None:
+    """Imagen ext de la que sale el rootfs, si la extracción la conoce (imágenes de disco)."""
+    src = (extraction or {}).get("ext_sources", {}).get(str(rootfs))
+    if not src:
+        return None
+    return ExtSource(image=Path(src["image"]), offset=src["offset"], subpath=src["subpath"])
+
+
 @app.command()
 def analyze(
     entrada: Path = typer.Argument(..., exists=True, help="Imagen de firmware o directorio con el rootfs ya extraído."),
@@ -53,7 +61,7 @@ def analyze(
 
     extraction = None
     if info.kind == KIND_IMAGE:
-        typer.echo("[M2] Extrayendo con binwalk v3...")
+        typer.echo("[M2] Extrayendo...")
         try:
             result = extract(entrada, out / "extracted", timeout=timeout)
         except BinwalkError as exc:
@@ -61,6 +69,16 @@ def analyze(
             raise typer.Exit(1)
         extraction = result.to_dict()
         rootfs = [Path(p) for p in result.rootfs]
+        if result.method == "particiones":
+            typer.echo(f"[M2] Imagen de disco con {len(result.partitions)} particiones (sin binwalk):")
+            for part in result.partitions:
+                size = part["size"] / 2**20
+                name = f" '{part['name']}'" if part["name"] else ""
+                typer.echo(f"     p{part['index']}{name}: {part['fs']}, {size:,.0f} MiB -> {part['action']}")
+        else:
+            typer.echo(f"[M2] binwalk {result.binwalk_version}")
+        for warning in result.warnings:
+            typer.secho(f"Aviso: {warning}", fg=typer.colors.YELLOW, err=True)
         if result.missing_tools:
             typer.secho(
                 "Aviso: a binwalk le faltan extractores: " + ", ".join(result.missing_tools)
@@ -78,6 +96,7 @@ def analyze(
             r,
             extraction_root=out / "extracted" if info.kind == KIND_IMAGE else None,
             trusted_images=[info.path] if info.kind == KIND_IMAGE else (),
+            source=_ext_source(extraction, r),
         )
         origin = f"debugfs sobre {meta.image}" if meta.source == SOURCE_DEBUGFS else "disco"
         typer.echo(f"[M2] rootfs: {r} (metadatos: {origin}, {len(meta.entries)} entradas)")

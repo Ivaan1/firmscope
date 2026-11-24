@@ -1,0 +1,204 @@
+"""Tests de M2 con imágenes de disco (volcados de microSD con tabla de particiones)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import struct
+import subprocess
+import uuid
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from conftest import make_rootfs
+from firmscope import disk
+from firmscope import extract as ex
+from firmscope.cli import app
+
+MS_BASIC_DATA = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")
+MiB = 1024 * 1024
+
+
+def make_gpt(path: Path, partitions: list[tuple[bytes, str]], sector: int = 512) -> list[int]:
+    """Crea una imagen GPT con las particiones dadas (contenido, nombre).
+
+    Todas con el tipo "Microsoft basic data", como en la RG35XX. Devuelve el
+    desplazamiento en bytes de cada partición.
+    """
+    entries, offsets, data = b"", [], []
+    lba = 2048 * 512 // sector  # primera partición a 1 MiB
+    for content, name in partitions:
+        sectors = max(1, -(-len(content) // sector))
+        entry = MS_BASIC_DATA.bytes_le + uuid.uuid4().bytes_le
+        entry += struct.pack("<QQQ", lba, lba + sectors - 1, 0)
+        entry += name.encode("utf-16-le").ljust(72, b"\x00")
+        entries += entry
+        offsets.append(lba * sector)
+        data.append((lba * sector, content))
+        lba += sectors + (MiB // sector)  # hueco de 1 MiB entre particiones
+    header = b"EFI PART" + struct.pack("<II", 0x10000, 92) + b"\x00" * 8
+    header += struct.pack("<QQQQ", 1, lba + 33, 34, lba) + uuid.uuid4().bytes_le
+    header += struct.pack("<QIII", 2, 128, 128, 0)
+    mbr = bytearray(sector)
+    mbr[446 + 4] = 0xEE
+    mbr[446 + 8:446 + 16] = struct.pack("<II", 1, 0xFFFFFFFF)
+    mbr[510:512] = b"\x55\xaa"
+    with path.open("wb") as fh:
+        fh.write(bytes(mbr))
+        fh.write(header.ljust(sector, b"\x00"))
+        fh.write(entries.ljust(128 * 128, b"\x00"))
+        for offset, content in data:
+            fh.seek(offset)
+            fh.write(content)
+        fh.truncate((lba + 34) * sector)
+    return offsets
+
+
+def fat32_boot() -> bytes:
+    boot = bytearray(MiB)
+    boot[3:11] = b"MSDOS5.0"
+    boot[0x52:0x5A] = b"FAT32   "
+    boot[510:512] = b"\x55\xaa"
+    return bytes(boot)
+
+
+def mkext4(src: Path, out: Path, size_mib: int = 16) -> bytes:
+    mke2fs = shutil.which("mke2fs") or "/usr/sbin/mke2fs"
+    if not Path(mke2fs).exists() or disk.find_debugfs() is None:
+        pytest.skip("Hacen falta mke2fs y debugfs (e2fsprogs)")
+    subprocess.run([mke2fs, "-q", "-F", "-t", "ext4", "-d", str(src), str(out), f"{size_mib}M"], check=True)
+    return out.read_bytes()
+
+
+# --- Tabla de particiones ---------------------------------------------------
+
+def test_lee_gpt_y_detecta_sistemas_de_ficheros(tmp_path):
+    ext = bytearray(2 * MiB)
+    ext[1080:1082] = b"\x53\xef"
+    img = tmp_path / "sd.img"
+    offsets = make_gpt(img, [(fat32_boot(), "boot"), (bytes(ext), "rootfs"), (bytes(MiB), ""),
+                             (b"hsqs" + bytes(MiB), "sys")])
+
+    parts = disk.read_partitions(img)
+
+    assert [(p.index, p.table, p.name, p.fs) for p in parts] == [
+        (1, "gpt", "boot", "vfat"), (2, "gpt", "rootfs", disk.FS_EXT),
+        (3, "gpt", "", "vacía"), (4, "gpt", "sys", disk.FS_SQUASHFS),
+    ]
+    assert [p.start for p in parts] == offsets
+    assert parts[1].size == 2 * MiB
+    assert parts[0].type_id == str(MS_BASIC_DATA)
+
+
+def test_lee_mbr(tmp_path):
+    img = tmp_path / "sd.img"
+    mbr = bytearray(512)
+    mbr[446 + 4] = 0x83
+    mbr[446 + 8:446 + 16] = struct.pack("<II", 2048, 2048)
+    mbr[510:512] = b"\x55\xaa"
+    ext = bytearray(MiB)
+    ext[1080:1082] = b"\x53\xef"
+    img.write_bytes(bytes(mbr) + bytes(2048 * 512 - 512) + bytes(ext))
+
+    (part,) = disk.read_partitions(img)
+    assert (part.table, part.type_id, part.start, part.fs) == ("mbr", "0x83", MiB, disk.FS_EXT)
+
+
+def test_imagen_sin_tabla_y_particiones_fuera_de_la_imagen(tmp_path):
+    raw = tmp_path / "rootfs.squashfs"
+    raw.write_bytes(b"hsqs" + bytes(4096))
+    assert disk.read_partitions(raw) == []
+
+    # Volcado truncado: la partición 2 acaba más allá del final del fichero.
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(fat32_boot(), "boot"), (bytes(MiB), "datos")])
+    with img.open("r+b") as fh:
+        fh.truncate(3 * MiB)
+    assert [p.name for p in disk.read_partitions(img)] == ["boot"]
+
+
+def test_gpt_con_valores_absurdos_da_error(tmp_path):
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(fat32_boot(), "boot")])
+    with img.open("r+b") as fh:
+        fh.seek(512 + 80)
+        fh.write(struct.pack("<I", 10_000_000))  # número de entradas
+    with pytest.raises(disk.DiskError):
+        disk.read_partitions(img)
+
+
+# --- Extracción --------------------------------------------------------------
+
+def test_extract_usa_particiones_y_no_binwalk(tmp_path, monkeypatch):
+    src = make_rootfs(tmp_path / "src")
+    img = tmp_path / "sd.img"
+    offsets = make_gpt(img, [(fat32_boot(), "boot"), (mkext4(src, tmp_path / "fs.ext4"), "rootfs")])
+    monkeypatch.setattr(ex, "run_binwalk", lambda *a, **k: pytest.fail("no debe llamar a binwalk"))
+
+    result = ex.extract(img, tmp_path / "out" / "extracted")
+
+    assert result.method == "particiones"
+    assert [p["action"] for p in result.partitions][0].startswith("omitida (vfat")
+    assert result.partitions[1]["action"] == "extraída"
+    (rootfs,) = result.rootfs
+    assert Path(rootfs, "etc", "passwd").read_text().startswith("root:")
+    assert result.ext_sources[rootfs] == {"image": str(img.resolve()), "offset": offsets[1], "subpath": "/"}
+    assert all(isinstance(c, str) and "?offset=" in c for c in result.command)
+
+
+def test_extract_falta_debugfs(tmp_path, monkeypatch):
+    ext = bytearray(2 * MiB)
+    ext[1080:1082] = b"\x53\xef"
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(bytes(ext), "rootfs")])
+    monkeypatch.setattr(disk, "find_debugfs", lambda: None)
+
+    result = ex.extract(img, tmp_path / "extracted")
+    assert result.rootfs == [] and "falta debugfs" in result.partitions[0]["action"]
+    assert result.warnings
+
+
+def test_cli_analiza_volcado_de_sd_con_metadatos_de_debugfs(tmp_path):
+    src = make_rootfs(tmp_path / "src")
+    (src / "bin" / "busybox").chmod(0o4755)
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(fat32_boot(), "boot"), (mkext4(src, tmp_path / "fs.ext4"), "rootfs"),
+                   (bytes(MiB), "roms")])
+    out = tmp_path / "out"
+
+    result = CliRunner().invoke(app, ["analyze", str(img), "--out", str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert "Imagen de disco con 3 particiones" in result.output
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["rootfs"][0]["metadata_source"] == "debugfs"
+    rules = {f["rule_id"] for f in report["findings"]}
+    # root sin contraseña en /etc/shadow y busybox setuid (el bit solo se ve con debugfs)
+    assert {"M3-CRED-001", "M3-PERM-001"} <= rules
+    assert "| p2 | rootfs |" in (out / "report.md").read_text(encoding="utf-8")
+
+
+# --- binwalk sin memoria -----------------------------------------------------
+
+def test_binwalk_sin_memoria_es_un_error(tmp_path, monkeypatch):
+    img = tmp_path / "fw.bin"
+    img.write_bytes(bytes(1024))
+    stderr = "[2026-11-24T14:17:16Z ERROR binwalk::common] Failed to read file x into memory: out of memory\n"
+
+    def fake_run(cmd, **kwargs):
+        if "--version" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="binwalk 3.1.0\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr=stderr)
+
+    monkeypatch.setenv("FIRMSCOPE_BINWALK", "binwalk")
+    monkeypatch.setattr(ex.subprocess, "run", fake_run)
+    with pytest.raises(ex.BinwalkError, match="sin memoria"):
+        ex.extract(img, tmp_path / "extracted")
+
+
+def test_errores_de_binwalk_se_recogen():
+    stderr = ("[2026-11-24T14:17:16Z INFO binwalk] ok\n"
+              "[2026-11-24T14:17:16Z ERROR binwalk::extractors] fallo raro\n")
+    assert ex.binwalk_errors(stderr) == ["fallo raro"]
