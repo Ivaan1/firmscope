@@ -1,23 +1,80 @@
 # FirmScope
 
-FirmScope es una herramienta en Python para analizar la seguridad del firmware de
-consolas portátiles clon (Anbernic RG35XX, Miyoo Mini Plus). Recibe una imagen de
-firmware, la desempaqueta con binwalk v3, ejecuta comprobaciones estáticas sobre el
-rootfs Linux y genera un informe en el que cada hallazgo queda trazado: regla, módulo,
-severidad, ruta y evidencia.
+FirmScope analiza la seguridad del firmware de consolas portátiles clon (Anbernic
+RG35XX, Miyoo Mini Plus). Recibe una imagen de firmware (un fichero de actualización o el
+volcado completo de la microSD), extrae el sistema Linux que lleva dentro, le pasa una
+batería de reglas de análisis estático y genera un informe en el que cada hallazgo queda
+trazado: regla, CWE, severidad, ruta dentro del firmware y evidencia.
+
+No ejecuta nada del firmware: todo el análisis es estático y en solo lectura.
 
 Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 
-## Módulos
+## Cómo funciona
+
+```
+ imagen / rootfs ──► M1 Ingesta ──► M2 Extracción ──► M3 Reglas ──► M6 Informe
+                     tipo, hashes   │                 8 reglas      JSON + Markdown
+                                    ├─ volcado de disco (GPT/MBR):
+                                    │    tabla de particiones → particiones Linux
+                                    │    con debugfs (ext) / unsquashfs (squashfs)
+                                    ├─ otro firmware: binwalk v3
+                                    └─ metadatos reales (permisos, setuid, dueños,
+                                       enlaces) leídos con debugfs
+```
+
+1. **M1 · Ingesta.** Identifica la entrada por sus firmas (GPT, ext4, squashfs, uImage…)
+   y calcula MD5 y SHA-256. También acepta un directorio con un rootfs ya extraído.
+2. **M2 · Extracción.**
+   - Si la imagen es un **volcado de disco** (tabla GPT o MBR), lee la tabla de particiones,
+     identifica el sistema de ficheros de cada una por su firma y extrae solo las
+     particiones Linux, leyendo directamente de la imagen. No copia particiones ni las
+     carga en memoria.
+   - Si no lo es, usa **binwalk v3**.
+   - Después localiza el rootfs y lee sus **metadatos reales** (permisos, setuid,
+     propietarios y destino de los enlaces) con `debugfs`, porque las herramientas de
+     extracción los pierden.
+3. **M3 · Análisis estático.** Ocho reglas registradas sobre el rootfs (ver abajo).
+4. **M6 · Informe.** `report.json` (para máquinas) y `report.md` (para personas),
+   ordenados por severidad.
+
+## Estado
 
 | Módulo | Función | Estado |
 |---|---|---|
-| M1 · Ingesta | Acepta una imagen o un rootfs ya extraído; tipo de fichero, MD5 y SHA-256 | ✅ Base implementada |
-| M2 · Extracción | Volcados de disco: tabla de particiones + debugfs/unsquashfs. Resto: binwalk v3. Localiza el/los rootfs Linux | ✅ Implementado |
-| M3 · Análisis estático | 8 reglas sobre el rootfs (ver abajo) | ✅ Implementado |
-| M4 · Análisis OTA | Mecanismo de actualización del firmware | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
+| M1 · Ingesta | Tipo de la entrada, MD5 y SHA-256 | ✅ |
+| M2 · Extracción | Volcados de disco por particiones (debugfs/unsquashfs) y resto con binwalk v3. Localiza el rootfs y lee sus metadatos con debugfs | ✅ |
+| M3 · Análisis estático | 8 reglas con su CWE | ✅ |
+| M4 · Análisis OTA | Mecanismo de actualización | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
 | M5 · Triaje con IA | Priorización asistida de hallazgos (opcional) | ⏳ Pendiente |
-| M6 · Informe | JSON y Markdown ordenados por severidad | ✅ JSON + Markdown · HTML y dashboard en la entrega final |
+| M6 · Informe | JSON + Markdown | ✅ · ⏳ HTML y dashboard |
+
+**Cambios respecto al planteamiento inicial:**
+- **M4 pasa a ser una regla de M3.** El análisis del mecanismo de actualización es estático,
+  sobre los mismos scripts del rootfs, así que encaja como una regla más. La ingeniería
+  inversa del formato OTA queda como trabajo futuro.
+- **M2 no usa binwalk con los volcados de disco.** binwalk v3 carga la imagen entera en
+  memoria: con el volcado de 16 GB de la RG35XX Plus se quedó sin RAM y aun así terminó con
+  código 0, así que el primer informe salió vacío.
+
+## Resultados sobre la RG35XX Plus (firmware de fábrica)
+
+Volcado de la microSD de fábrica (15,6 GB, GPT con 7 particiones). Las evidencias
+completas están en [`docs/evidencias/`](docs/evidencias/).
+
+| Ejecución | Hallazgos | Qué pasó |
+|---|---|---|
+| [15:15](docs/evidencias/2026-11-24-1515-rg35xx-plus-stock/) | 0 | binwalk se quedó sin memoria y salió con código 0. Fallo de la herramienta: se corrigió M2 |
+| [17:15](docs/evidencias/2026-11-24-1715-rg35xx-plus-stock/) | 1.266 | Primera ejecución completa. El 89 % eran falsos positivos de CRED-002 (código de bibliotecas Python) |
+| [17:32](docs/evidencias/2026-11-24-1732-rg35xx-plus-stock/) | 120 | Tras corregir los falsos positivos. Quedan 2 conocidos |
+
+Hallazgos más relevantes:
+- **Claves de host SSH de fábrica** en `/etc/ssh/`, con `ssh.service` habilitado: todas las
+  unidades comparten la misma identidad SSH.
+- **Contraseña WiFi en claro** del punto de acceso, en `/etc/hostapd/hostapd.conf`.
+- **Escribibles por todos y propiedad de root:** `/root/.bashrc`, `/etc/ssl/private`, los
+  directorios `localauthority` de polkit y los scripts del fabricante en `/mnt/mod/`
+  (incluido su actualizador).
 
 ## Reglas de análisis estático (M3)
 
@@ -25,161 +82,159 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 |---|---|---|---|
 | `M3-CRED-001` | Cuentas sin contraseña, hashes débiles (DES, MD5), hashes en `/etc/passwd` y cuentas extra con UID 0 | Crítica / alta / media | CWE-258, CWE-916 |
 | `M3-CRED-002` | Contraseñas, claves WiFi y tokens en claro en scripts y configs (`psk=`, `password=`, `chpasswd`...) | Alta | CWE-798 |
-| `M3-SVC-001` | Servicios remotos lanzados en el arranque (telnetd, adbd, adb por TCP, dropbear/sshd, FTP, SMB, HTTP) | Alta / media | CWE-1188, CWE-319 |
+| `M3-SVC-001` | Servicios remotos lanzados en el arranque (telnetd, adbd, adb por TCP, dropbear/sshd, FTP, SMB, HTTP), también como unidades de systemd habilitadas | Alta / media | CWE-1188, CWE-319 |
 | `M3-SVC-002` | Shell sin contraseña en la consola serie o local (`inittab`, `getty -n -l /bin/sh`, `--autologin root`) | Media | CWE-306 |
 | `M3-PERM-001` | Binarios setuid/setgid, con más severidad si dan root directo (busybox, shells, intérpretes; GTFOBins) | Alta / media / baja | CWE-250 |
-| `M3-PERM-002` | Ficheros y directorios escribibles por todos fuera de `/tmp`, `/dev`, `/run`... | Alta / media | CWE-732 |
-| `M3-KEY-001` | Claves privadas PEM/OpenSSH y claves de host de dropbear embebidas | Alta / media / baja | CWE-321 |
+| `M3-PERM-002` | Ficheros y directorios escribibles por todos fuera de `/tmp`, `/dev`, `/run`...; alta en rutas del sistema y en cualquier script | Alta / media | CWE-732 |
+| `M3-KEY-001` | Claves privadas completas (PEM/OpenSSH) y claves de host de dropbear embebidas | Alta / media / baja | CWE-321 |
 | `M3-OTA-001` | Actualizaciones: descargas por HTTP, TLS sin verificar e instalación sin verificar la firma | Alta / media | CWE-494, CWE-319, CWE-295 |
 
-Cada regla indica las debilidades [CWE](https://cwe.mitre.org/) que cubre, y el CWE aparece en
-cada hallazgo del informe. Las reglas son heurísticas y estáticas: pueden dar falsos positivos (p. ej. un script de
-arranque que existe pero no se ejecuta) y no ven lo que solo ocurre en ejecución. Los
-secretos nunca aparecen completos en el informe: se muestran los dos primeros caracteres
-y la longitud, y de las claves privadas solo la cabecera.
-
-## Requisitos
-
-- Python 3.10 o superior.
-- **binwalk v3** (la versión en Rust). La v2 en Python tiene otra CLI y no es compatible.
-  Solo hace falta para analizar imágenes; con un rootfs ya extraído no se usa.
-
-### Instalar binwalk v3
-
-binwalk v3 funciona mejor en Linux. En Windows se recomienda usar WSL (Ubuntu 24.04).
-
-Instalar solo binwalk (`cargo install binwalk`) no basta. binwalk extrae por sí mismo
-unos pocos formatos (gzip, xz, MBR...), y para squashfs, ext4, FAT, jffs2, UBI o zip llama
-a programas externos (`sasquatch`, `tsk_recover`, `7z`, `jefferson`...). Si falta alguno,
-binwalk lo apunta en su log y termina con código 0 como si todo hubiera ido bien.
-FirmScope lo detecta y avisa de qué herramienta falta.
-
-El script del repo instala binwalk y todos sus extractores (pide la contraseña de sudo):
-
-```bash
-bash scripts/instalar-dependencias-wsl.sh
-```
-
-Está basado en `dependencies/ubuntu.sh` del repositorio oficial
-([ReFirmLabs/binwalk](https://github.com/ReFirmLabs/binwalk)). Verifica el hash del
-paquete de sasquatch e instala jefferson y ubi_reader con pipx en lugar de usar
-`pip --break-system-packages`. Al terminar, abre una terminal nueva y comprueba:
-
-```bash
-binwalk --version
-```
-
-Si binwalk no está en el `PATH`, indica su ruta en la variable `FIRMSCOPE_BINWALK`.
-
-### Volcados de microSD o eMMC (imágenes de disco)
-
-binwalk v3 carga la imagen entera en memoria: con el volcado de una microSD de 16 GB se
-queda sin RAM y, aun así, termina con código 0. Por eso, si la imagen tiene una tabla de
-particiones (GPT o MBR), FirmScope no usa binwalk:
-
-1. Lee la tabla de particiones sin montar nada.
-2. Identifica el sistema de ficheros de cada partición por su firma. Los fabricantes
-   suelen marcarlas todas como "Microsoft basic data", así que el tipo no sirve.
-3. Extrae solo las particiones Linux, leyendo directamente de la imagen con un
-   desplazamiento: ext2/3/4 con `debugfs rdump` y squashfs con `unsquashfs -o`. No se
-   copia la partición ni se carga en memoria. Las FAT/exFAT (arranque, juegos) se omiten
-   y quedan anotadas en el informe.
-
-Los metadatos (permisos, setuid, propietarios y enlaces) se leen con debugfs de la misma
-partición. Si binwalk informa de que se ha quedado sin memoria con otro tipo de imagen,
-FirmScope lo trata como un error en lugar de dar un informe vacío.
-
-### Permisos, propietarios y enlaces en particiones ext4
-
-Para ext4 binwalk usa `tsk_recover`, que recupera el contenido de los ficheros pero
-convierte los enlaces simbólicos en ficheros normales, pierde permisos y propietario y
-no crea los directorios vacíos. Un binario setuid, por ejemplo, queda en disco como un
-fichero normal con permisos `644`.
-
-Por eso FirmScope no se fía del disco en ese caso: localiza la imagen ext de la que salió
-el rootfs y lee sus metadatos con `debugfs` (paquete e2fsprogs, que Ubuntu trae de
-serie). debugfs abre la imagen en solo lectura, no monta nada y no necesita root. Así se
-recuperan el modo completo (setuid, setgid, sticky), el uid y el gid y el destino de cada
-enlace. Si no hay debugfs, FirmScope usa lo que hay en disco y lo avisa en el informe.
-
-Con squashfs los permisos y los enlaces sí se conservan al extraer, pero los propietarios
-no: sin root, todos los ficheros quedan a nombre de quien ejecuta el análisis. En ese caso
-el informe indica que los propietarios son desconocidos.
+Las reglas son heurísticas y estáticas:
+- Pueden dar falsos positivos (p. ej. un script de arranque que existe pero no se ejecuta)
+  y no ven lo que solo ocurre en ejecución.
+- Para reducir el ruido, CRED-002 ignora el código de terceros (bibliotecas, documentación,
+  dpkg) y KEY-001 exige una clave completa, no solo el texto de la cabecera.
+- Los secretos nunca aparecen completos en el informe: se muestran los dos primeros
+  caracteres y la longitud, y de las claves privadas solo la cabecera.
 
 ## Instalación
 
+Requisitos: Linux o WSL (Ubuntu 24.04 recomendado), Python 3.10 o superior.
+
 ```bash
-git clone <url-del-repo> FirmScope
+git clone https://github.com/Ivaan1/firmscope.git FirmScope
 cd FirmScope
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+
+# Dependencias externas: binwalk v3 y sus extractores, e2fsprogs (debugfs) y
+# squashfs-tools (unsquashfs). Pide la contraseña de sudo.
+bash scripts/instalar-dependencias-wsl.sh
+# abre una terminal nueva y comprueba:
+binwalk --version
+
+# FirmScope en un entorno virtual
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
+pytest
 ```
+
+Sobre las dependencias externas:
+- **binwalk** solo hace falta para imágenes que no son volcados de disco (p. ej. ficheros de
+  actualización). Tiene que ser la **v3** (en Rust); la v2 en Python tiene otra CLI. Si no
+  está en el `PATH`, indica su ruta en `FIRMSCOPE_BINWALK`.
+- **Instalar solo binwalk (`cargo install binwalk`) no basta.** Para squashfs, ext4, jffs2,
+  UBI o zip llama a programas externos (`sasquatch`, `tsk_recover`, `7z`, `jefferson`...).
+  Si falta alguno, termina con código 0 como si todo hubiera ido bien. FirmScope lo detecta
+  y avisa.
+- **El script de instalación** se basa en `dependencies/ubuntu.sh` del repositorio oficial
+  ([ReFirmLabs/binwalk](https://github.com/ReFirmLabs/binwalk)). Verifica el hash del
+  paquete de sasquatch e instala jefferson y ubi_reader con pipx.
 
 ## Uso
 
 ```bash
-# Imagen de firmware: M1 -> M2 (binwalk) -> M3 -> M6
-firmscope analyze firmware.img --out salida/
+# Volcado de una microSD o firmware del fabricante
+firmscope analyze rg35xx_sd.img --out salida/
 
-# Rootfs ya extraído: M1 -> localización de rootfs -> M3 -> M6
+# Rootfs ya extraído (un directorio)
 firmscope analyze ruta/al/rootfs --out salida/
+
+# Ejecutar y guardar la evidencia en docs/evidencias/ (hash, commit, versiones, salida, informes)
+bash scripts/ejecutar-con-evidencias.sh rg35xx_sd.img rg35xx-plus-stock "Volcado de la microSD de fábrica"
 ```
 
+Copia la imagen al sistema de ficheros de WSL (`~/firmware/`) antes de analizarla: desde
+`/mnt/c` todo va mucho más lento.
+
 En `--out` quedan:
-
 - `report.json` y `report.md`: el informe.
-- `extracted/`: lo que extrajo binwalk (solo con imágenes).
-- `binwalk.json`: el log de binwalk, para trazabilidad.
-- `metadata-N.json`: inventario de cada rootfs con tipo, permisos, propietario y destino
-  de los enlaces de cada fichero.
+- `extracted/`: lo extraído (una carpeta por partición en los volcados de disco).
+- `metadata-N.json`: inventario de cada rootfs con tipo, permisos, propietario y destino de
+  los enlaces de cada fichero.
+- `binwalk.json`: el log de binwalk, cuando se usa.
 
-El directorio `extracted/` debe estar vacío o no existir; usa un `--out` distinto para
-cada análisis. Códigos de salida: `0` correcto, `1` error de ingesta o extracción,
-`2` no se encontró ningún rootfs Linux (el informe se genera igualmente).
+El directorio `extracted/` debe estar vacío o no existir, así que usa un `--out` distinto
+para cada análisis.
+
+Códigos de salida:
+- `0`: correcto.
+- `1`: error de ingesta o extracción.
+- `2`: no se encontró ningún rootfs Linux (el informe se genera igualmente).
 
 ## Seguridad del propio análisis
 
-El firmware se trata como entrada no confiable:
+El firmware se trata como **entrada no confiable**:
 
-- binwalk se ejecuta sin shell, con lista de argumentos y con tiempo límite.
-- Nunca se ejecuta nada del firmware.
-- Los recorridos no siguen enlaces simbólicos. Al resolver rutas dentro del rootfs, los
-  enlaces se interpretan como en un chroot: ninguna ruta puede salir del rootfs.
-- Solo se leen ficheros regulares (no FIFOs ni nodos de dispositivo).
-- debugfs se ejecuta en solo lectura, con tiempo límite y con límites de entradas y
-  profundidad. Los comandos se le dan por número de inodo, de modo que ningún nombre de
-  fichero del firmware llega a su línea de comandos.
-- Las imágenes de firmware y los directorios de extracción están en `.gitignore`.
+- **Nunca se ejecuta nada del firmware.**
+- **Herramientas externas** (binwalk, debugfs, unsquashfs): se lanzan sin shell, con una
+  lista de argumentos y con tiempo límite. Ningún nombre de fichero del firmware llega a
+  una línea de comandos:
+  - debugfs recibe los ficheros por número de inodo.
+  - `rdump` se ejecuta dentro del directorio de salida.
+  - El nombre de una partición (que viene de la tabla GPT) se limpia antes de usarlo como
+    nombre de carpeta.
+- **debugfs** abre la imagen en modo solo lectura y no monta nada. Además tiene límites de
+  entradas, de profundidad y de enlaces.
+- **Enlaces simbólicos:** los recorridos no los siguen, y al resolver rutas se interpretan
+  como en un chroot. Ninguna ruta puede salir del rootfs.
+- **Lectura:** solo se leen ficheros regulares (no FIFOs ni nodos de dispositivo), con un
+  tamaño máximo.
+- **Secretos en el informe:** salen siempre enmascarados.
+- **Repositorio:** las imágenes, las extracciones y `.env` están en `.gitignore`.
 
 ## Tests
 
 ```bash
-pytest
+pytest              # 94 tests
+pytest -k disk      # solo los de volcados de disco
 ```
 
-Los tests crean un rootfs sintético en un directorio temporal; no necesitan binwalk ni
-firmware real (binwalk se simula). Los tests de enlaces simbólicos se saltan en Windows
-si el usuario no tiene permiso para crear enlaces (modo desarrollador desactivado); en
-Linux/WSL se ejecutan todos.
-
-## Configuración (M5)
-
-Copia `.env.example` a `.env` y rellena los valores en tu máquina. `.env` nunca se sube
-al repositorio.
+Los tests no necesitan binwalk ni firmware real:
+- Crean rootfs sintéticos en directorios temporales y simulan binwalk.
+- Los de volcados de disco montan una imagen GPT sintética, con una partición FAT, una ext4
+  con un rootfs y otra vacía. Esos necesitan `mke2fs` y `debugfs` y se saltan si no están
+  (p. ej. en Windows sin WSL).
+- Los falsos positivos encontrados en la RG35XX Plus tienen su propio test para que no
+  vuelvan.
 
 ## Estructura
 
 ```
 firmscope/
-  cli.py          CLI (Typer)
-  findings.py     Modelo de hallazgo y severidades
-  ingest.py       M1
-  extract.py      M2 + acceso seguro al rootfs
-  metadata.py     Permisos, propietarios y enlaces (debugfs para ext4)
-  report.py       M6
-  analyzers/      M3 (registro de analizadores)
-tests/            pytest
-scripts/          Instalación de dependencias en WSL
-docs/evidencias/  Capturas y salidas para las entregas
+  cli.py            Comando `firmscope analyze`: encadena M1 → M2 → M3 → M6
+  ingest.py         M1 · tipo de la entrada y hashes
+  disk.py           M2 · tablas de particiones GPT/MBR y extracción por partición
+  extract.py        M2 · binwalk, localización del rootfs y lectura segura de ficheros
+  metadata.py       M2 · permisos, propietarios y enlaces (debugfs para ext)
+  findings.py       Modelo de hallazgo y severidades
+  analyzers/        M3 · registro de reglas y las reglas
+    __init__.py       RootfsContext, @register y run_analyzers
+    _util.py          utilidades comunes (leer texto, enmascarar secretos...)
+    credentials.py    M3-CRED-001, M3-CRED-002
+    services.py       M3-SVC-001, M3-SVC-002
+    permissions.py    M3-PERM-001, M3-PERM-002
+    keys.py           M3-KEY-001
+    ota.py            M3-OTA-001
+  report.py         M6 · informe JSON y Markdown
+tests/              pytest
+scripts/
+  instalar-dependencias-wsl.sh   binwalk v3 y extractores
+  ejecutar-con-evidencias.sh     ejecución + evidencia en docs/evidencias/
+docs/evidencias/    Una carpeta por ejecución real: ficha, salida, informes y capturas
 ```
+
+## Limitaciones
+
+- Análisis solo estático: no emula el firmware ni observa el tráfico de red.
+- Las reglas son heurísticas: un servicio presente no siempre está activo, y quedan falsos
+  positivos (2 de 120 en la RG35XX Plus).
+- Solo se analizan como rootfs las particiones que contienen un sistema Linux completo.
+  Las particiones auxiliares (p. ej. `appfs` en la RG35XX Plus) se extraen pero aún no se
+  analizan.
+- Las tablas MBR con particiones extendidas o lógicas no se leen.
+- Probado con un fabricante (Anbernic, firmware de fábrica de la RG35XX Plus).
+
+## Configuración (M5)
+
+Copia `.env.example` a `.env` y rellena los valores en tu máquina. `.env` nunca se sube
+al repositorio.
