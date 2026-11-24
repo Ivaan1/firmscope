@@ -14,10 +14,28 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 |---|---|---|
 | M1 · Ingesta | Acepta una imagen o un rootfs ya extraído; tipo de fichero, MD5 y SHA-256 | ✅ Base implementada |
 | M2 · Extracción | binwalk v3 recursivo y localización del/los rootfs Linux | ✅ Base implementada |
-| M3 · Análisis estático | Analizadores registrables sobre el rootfs | 🟡 Registro preparado, sin reglas todavía |
-| M4 · Análisis OTA | Mecanismo de actualización del firmware | ⏳ Pendiente |
+| M3 · Análisis estático | 8 reglas sobre el rootfs (ver abajo) | ✅ Implementado |
+| M4 · Análisis OTA | Mecanismo de actualización del firmware | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
 | M5 · Triaje con IA | Priorización asistida de hallazgos (opcional) | ⏳ Pendiente |
 | M6 · Informe | JSON y Markdown ordenados por severidad | ✅ JSON + Markdown · HTML y dashboard en la entrega final |
+
+## Reglas de análisis estático (M3)
+
+| Regla | Qué detecta | Severidad |
+|---|---|---|
+| `M3-CRED-001` | Cuentas sin contraseña, hashes débiles (DES, MD5), hashes en `/etc/passwd` y cuentas extra con UID 0 | Crítica / alta / media |
+| `M3-CRED-002` | Contraseñas, claves WiFi y tokens en claro en scripts y configs (`psk=`, `password=`, `chpasswd`...) | Alta |
+| `M3-SVC-001` | Servicios remotos lanzados en el arranque (telnetd, adbd, adb por TCP, dropbear/sshd, FTP, SMB, HTTP) | Alta / media |
+| `M3-SVC-002` | Shell sin contraseña en la consola serie o local (`inittab`, `getty -n -l /bin/sh`, `--autologin root`) | Media |
+| `M3-PERM-001` | Binarios setuid/setgid, con más severidad si dan root directo (busybox, shells, intérpretes; GTFOBins) | Alta / media / baja |
+| `M3-PERM-002` | Ficheros y directorios escribibles por todos fuera de `/tmp`, `/dev`, `/run`... | Alta / media |
+| `M3-KEY-001` | Claves privadas PEM/OpenSSH y claves de host de dropbear embebidas | Alta / media / baja |
+| `M3-OTA-001` | Actualizaciones: descargas por HTTP, TLS sin verificar e instalación sin verificar la firma | Alta / media |
+
+Las reglas son heurísticas y estáticas: pueden dar falsos positivos (p. ej. un script de
+arranque que existe pero no se ejecuta) y no ven lo que solo ocurre en ejecución. Los
+secretos nunca aparecen completos en el informe: se muestran los dos primeros caracteres
+y la longitud, y de las claves privadas solo la cabecera.
 
 ## Requisitos
 
