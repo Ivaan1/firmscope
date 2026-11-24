@@ -101,4 +101,4 @@ def run_analyzers(contexts: Iterable[RootfsContext]) -> tuple[list[Finding], lis
 
 
 # Reglas incluidas. Se importan al final porque usan `register` y `RootfsContext`.
-from firmscope.analyzers import credentials  # noqa: E402,F401
+from firmscope.analyzers import credentials, services  # noqa: E402,F401
