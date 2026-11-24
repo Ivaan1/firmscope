@@ -18,7 +18,8 @@ Los analizadores acceden al rootfs solo a través del contexto:
   firmscope.metadata). Si `ctx.meta.owners_known` es False, uid y gid son None.
 - `ctx.read()` / `ctx.resolve()`: leen ficheros sin salir del rootfs, sin
   abrir ficheros no regulares y siguiendo también los enlaces recuperados.
-Todavía no hay analizadores registrados.
+Las reglas incluidas están en los módulos de este paquete (credentials,
+services, permissions, keys y ota) y se registran al importar el paquete.
 """
 
 from __future__ import annotations
@@ -97,3 +98,7 @@ def run_analyzers(contexts: Iterable[RootfsContext]) -> tuple[list[Finding], lis
                 log.exception("Fallo en el analizador %s", analyzer.name)
                 errors.append(f"{analyzer.name} en {ctx.path}: {exc}")
     return findings, errors
+
+
+# Reglas incluidas. Se importan al final porque usan `register` y `RootfsContext`.
+from firmscope.analyzers import credentials  # noqa: E402,F401
