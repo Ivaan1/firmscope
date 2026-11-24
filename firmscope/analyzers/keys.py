@@ -9,11 +9,20 @@ from firmscope.analyzers._util import basename, files
 from firmscope.findings import Finding, Severity
 
 _MAX_BYTES = 4 * 1024 * 1024
-_PEM_RE = re.compile(rb"-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----")
+# Una clave de verdad: cabecera, (cabeceras PEM opcionales), cuerpo en base64 y el END que cierra.
+# Muchos binarios (ssh, libgnutls, magic.mgc...) contienen solo el texto de la cabecera porque
+# saben leer claves; eso no es una clave embebida.
+_PEM_RE = re.compile(
+    rb"-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----\r?\n"
+    rb"(?:[A-Za-z-]+:[^\r\n]*\r?\n)*\r?\n?"
+    rb"(?:[A-Za-z0-9+/=]{16,}\r?\n){1,}[A-Za-z0-9+/=]*\r?\n?"
+    rb"-----END \1-----"
+)
 # Claves de host de dropbear: formato binario propio, se reconocen por el nombre.
 _DROPBEAR_KEY_RE = re.compile(r"^/etc/dropbear/dropbear_\w+_host_key$")
 # Rutas donde suelen estar claves de ejemplo o de tests de bibliotecas.
-_LOW_RISK_PARTS = ("/test/", "/tests/", "/testdata/", "/doc/", "/docs/", "/example", "/share/doc/")
+_LOW_RISK_PARTS = ("/test/", "/tests/", "/testdata/", "/doc/", "/docs/", "/example", "/share/doc/",
+                   "/selftest/", "/test_", "/_test")
 
 _DESCRIPTION = ("La clave privada va dentro del firmware, así que es la misma en todas las unidades "
                 "y cualquiera que descargue el firmware la tiene.")
@@ -34,6 +43,8 @@ def claves_privadas(ctx: RootfsContext) -> list[Finding]:
                 description=f"{_DESCRIPTION} {_HOST_KEY}", recommendation=_RECOMMENDATION,
             ))
             continue
+        if "/__pycache__/" in entry.path:
+            continue  # bytecode compilado de un .py que ya se analiza
         data = ctx.read(entry.path, max_bytes=_MAX_BYTES)
         if not data or b"PRIVATE KEY-----" not in data:
             continue

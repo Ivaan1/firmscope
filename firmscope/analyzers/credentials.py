@@ -117,11 +117,18 @@ def cuentas_debiles(ctx: RootfsContext) -> list[Finding]:
 
 _CONFIG_DIRS = ("/etc", "/root", "/home", "/opt", "/usr/local", "/mnt", "/var", "/boot", "/userdata")
 _CONFIG_EXT = (".sh", ".conf", ".cfg", ".ini", ".json", ".env", ".yaml", ".yml", ".py", ".lua", ".xml")
+# En código fuente solo cuenta un literal entre comillas: `self.password = password` no es un secreto.
+_CODE_EXT = (".py", ".lua", ".js", ".pl", ".rb", ".php")
+# Código de terceros y metadatos de paquetes: bibliotecas, documentación y scripts de dpkg.
+# Sus "password =" son nombres de variables o ejemplos, no credenciales del dispositivo.
+_THIRD_PARTY = ("/usr/lib/python", "/usr/local/lib/python", "/usr/lib/perl", "/usr/share/perl",
+                "/usr/share/doc", "/usr/share/man", "/usr/include", "/usr/lib/node_modules",
+                "/usr/share/lua", "/usr/lib/lua", "/usr/lib/ruby", "/var/lib/dpkg", "/var/log")
 
 _KEYWORDS = r"(?:password|passwd|passphrase|pwd|psk|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key)"
 # clave = valor  /  "clave": "valor"  /  clave valor (wpa_supplicant, configs tipo key value)
 _ASSIGN_RE = re.compile(
-    rf"""(?P<key>[\w.\-]*{_KEYWORDS}[\w.\-]*)["']?\s*(?:=|:)\s*["']?(?P<value>[^\s"',;#]+)""",
+    rf"""(?P<key>[\w.\-]*{_KEYWORDS}[\w.\-]*)["']?\s*(?:=|:)\s*(?P<quote>["']?)(?P<value>[^\s"',;#]+)""",
     re.IGNORECASE,
 )
 _CHPASSWD_RE = re.compile(r"""(?P<user>[\w.\-]+):(?P<value>[^\s|'"]+)['"]?\s*\|\s*chpasswd""")
@@ -135,6 +142,8 @@ _MAX_PER_FILE = 10
 
 
 def _is_candidate(path: str) -> bool:
+    if path.startswith(_THIRD_PARTY) or "/__pycache__/" in path:
+        return False
     return path.startswith(tuple(d + "/" for d in _CONFIG_DIRS)) or path.lower().endswith(_CONFIG_EXT)
 
 
@@ -151,6 +160,7 @@ def secretos_en_claro(ctx: RootfsContext) -> list[Finding]:
         if not text:
             continue
         hits = 0
+        is_code = entry.path.lower().endswith(_CODE_EXT)
         for number, line in code_lines(text):
             match = _CHPASSWD_RE.search(line)
             if match:
@@ -160,6 +170,8 @@ def secretos_en_claro(ctx: RootfsContext) -> list[Finding]:
                 if not match:
                     continue
                 key, value = match["key"], match["value"]
+                if is_code and not match["quote"]:
+                    continue
             if len(value) < 4 or _NOT_SECRET_RE.match(value):
                 continue
             findings.append(Finding(

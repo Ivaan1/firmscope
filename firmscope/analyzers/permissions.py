@@ -79,6 +79,9 @@ def binarios_setuid(ctx: RootfsContext) -> list[Finding]:
 _VOLATILE = ("/tmp", "/var/tmp", "/dev", "/proc", "/sys", "/run", "/var/run", "/var/lock", "/dev/shm")  # nosec B108
 # Rutas donde escribir permite ejecutar código como root o persistir.
 _SENSITIVE = ("/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/lib", "/usr/lib", "/boot", "/root")
+# Scripts y bibliotecas: si son escribibles por todos se puede inyectar código en lo que ejecuta otro.
+_CODE_EXT = (".sh", ".py", ".lua", ".pl", ".so")
+_SCRIPT_EXT = (".sh", ".py", ".lua", ".pl", ".so")
 
 
 def _under(path: str, dirs: tuple[str, ...]) -> bool:
@@ -89,7 +92,6 @@ def _under(path: str, dirs: tuple[str, ...]) -> bool:
 def escribibles_por_todos(ctx: RootfsContext) -> list[Finding]:
     """Ficheros y directorios con permiso de escritura para otros (o+w)."""
     findings: list[Finding] = []
-    total = 0
     for entry in ctx.entries():
         if not entry.world_writable or entry.kind not in ("file", "dir"):
             continue
@@ -98,24 +100,28 @@ def escribibles_por_todos(ctx: RootfsContext) -> list[Finding]:
         sticky = bool(entry.mode & 0o1000)
         if entry.kind == "dir" and sticky:
             continue  # como /tmp: cada usuario solo puede borrar lo suyo
-        total += 1
-        if total > _MAX_FINDINGS:
-            continue
-        sensitive = _under(entry.path, _SENSITIVE)
-        kind = "Directorio" if entry.kind == "dir" else "Fichero"
+        # Un script o biblioteca escribible por todos, esté donde esté, permite inyectar código
+        # en algo que acabará ejecutando otro usuario (en estas consolas, a menudo root).
+        code = entry.kind == "file" and entry.path.lower().endswith(_CODE_EXT)
+        sensitive = _under(entry.path, _SENSITIVE) or code
+        kind = "Directorio" if entry.kind == "dir" else ("Script o biblioteca" if code else "Fichero")
         findings.append(Finding(
             "M3-PERM-002", "M3", Severity.HIGH if sensitive else Severity.MEDIUM,
             f"{kind} escribible por todos", entry.path,
             f"{entry.perms} {_owner(entry, ctx)}",
-            description=("Cualquier usuario o proceso puede modificarlo. En esta ruta eso permite "
-                         "sustituir binarios, scripts o configuración que ejecuta root."
+            description=("Cualquier usuario o proceso puede modificarlo. Eso permite sustituir "
+                         "binarios, scripts o configuración que ejecuta otro usuario, a menudo root."
                          if sensitive else
                          "Cualquier usuario o proceso puede modificarlo."),
             recommendation="Quitar el permiso de escritura para otros (chmod o-w).",
         ))
-    if total > _MAX_FINDINGS:
+    # Se ordena antes de recortar para que el límite nunca oculte los más graves.
+    findings.sort(key=lambda f: (f.severity.rank, f.path))
+    if len(findings) > _MAX_FINDINGS:
+        hidden = len(findings) - _MAX_FINDINGS
+        findings = findings[:_MAX_FINDINGS]
         findings.append(Finding(
             "M3-PERM-002", "M3", Severity.INFO, "Más rutas escribibles por todos", "/",
-            f"{total - _MAX_FINDINGS} rutas más no se muestran (límite {_MAX_FINDINGS}); ver metadata-N.json",
+            f"{hidden} rutas más no se muestran (límite {_MAX_FINDINGS}); ver metadata-N.json",
         ))
     return findings

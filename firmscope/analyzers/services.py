@@ -29,6 +29,8 @@ _SERVICES: dict[str, tuple[Severity, str]] = {
     "rsyncd": (Severity.MEDIUM, "Servicio rsync expuesto en la red."),
     "tcpsvd": (Severity.MEDIUM, "Superservidor de BusyBox que publica un servicio TCP."),
 }
+# Unidades de systemd cuyo nombre no coincide con el del demonio (Debian/Ubuntu: ssh.service).
+_UNIT_ALIASES = {"ssh": "sshd", "telnet": "telnetd", "adb": "adbd", "android-tools-adbd": "adbd"}
 _SERVICE_RE = re.compile(r"(?<![\w.-])(" + "|".join(sorted(_SERVICES, key=len, reverse=True)) + r")(?![\w-])")
 _ADB_TCP_RE = re.compile(r"service\.adb\.tcp\.port|adb\s+tcpip|adbd.*-\s*tcp", re.IGNORECASE)
 
@@ -81,9 +83,10 @@ def servicios_remotos(ctx: RootfsContext) -> list[Finding]:
             continue
         unit = basename(entry.path)
         match = _SERVICE_RE.search(unit)
-        if not match or (entry.path, match.group(1)) in seen:
+        name = match.group(1) if match else _UNIT_ALIASES.get(unit.split("@")[0].rsplit(".", 1)[0])
+        if not name or (entry.path, name) in seen:
             continue
-        severity, why = _SERVICES[match.group(1)]
+        severity, why = _SERVICES[name]
         findings.append(Finding(
             "M3-SVC-001", "M3", severity, f"Servicio remoto habilitado en systemd: {unit}", entry.path,
             f"{entry.path} -> {entry.link_target or '?'}",

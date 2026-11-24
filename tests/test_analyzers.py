@@ -11,11 +11,8 @@ from firmscope.findings import Severity
 from firmscope.metadata import SOURCE_DEBUGFS, SOURCE_LSTAT, FileMeta, RootfsMetadata, lstat_metadata
 
 # Clave de prueba generada solo para este test (no pertenece a ningún sistema).
-FAKE_KEY = (
-    "-----BEGIN OPENSSH PRIVATE KEY-----\n"
-    "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n"
-    "-----END OPENSSH PRIVATE KEY-----\n"
-)
+FAKE_BODY = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n" * 3
+FAKE_KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + FAKE_BODY + "-----END OPENSSH PRIVATE KEY-----\n"
 
 
 def ctx_for(root: Path) -> RootfsContext:
@@ -217,7 +214,7 @@ def test_clave_privada_embebida(rootfs):
 
 
 def test_clave_cifrada_es_media(rootfs):
-    pem = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n"
+    pem = "-----BEGIN ENCRYPTED PRIVATE KEY-----\n" + FAKE_BODY + "-----END ENCRYPTED PRIVATE KEY-----\n"
     write(rootfs, "/opt/app/key.pem", pem)
     (finding,) = keys.claves_privadas(ctx_for(rootfs))
     assert finding.severity is Severity.MEDIUM
@@ -266,3 +263,46 @@ def test_todas_las_reglas_tienen_cwe_y_llega_al_hallazgo(rootfs):
     assert not errors
     (finding,) = rules(findings, "M3-CRED-001")
     assert finding.cwe == "CWE-258, CWE-916"
+
+
+# ---------------------------------------------------- falsos positivos vistos en la RG35XX Plus
+
+def test_binario_que_solo_contiene_la_cabecera_no_es_una_clave(rootfs):
+    # ssh, libgnutls o magic.mgc contienen el texto de la cabecera porque saben leer claves.
+    (rootfs / "usr/bin/ssh").write_bytes(b"\x7fELF\x00-----BEGIN OPENSSH PRIVATE KEY-----\x00%s\x00"
+                                        b"-----END OPENSSH PRIVATE KEY-----\x00")
+    assert keys.claves_privadas(ctx_for(rootfs)) == []
+
+
+def test_claves_de_tests_de_bibliotecas_son_bajas_y_se_ignora_pycache(rootfs):
+    base = "/usr/lib/python3/dist-packages/Cryptodome/SelfTest/Signature"
+    write(rootfs, f"{base}/test_pss.py", 'KEY = """' + FAKE_KEY + '"""\n')
+    write(rootfs, f"{base}/__pycache__/test_pss.cpython-310.pyc", FAKE_KEY)
+    (finding,) = keys.claves_privadas(ctx_for(rootfs))
+    assert finding.path.endswith("test_pss.py") and finding.severity is Severity.LOW
+
+
+def test_secretos_ignora_codigo_de_bibliotecas_y_variables_en_codigo(rootfs):
+    write(rootfs, "/usr/lib/python3/dist-packages/requests/auth.py", 'password = "literal123"\n')
+    write(rootfs, "/var/lib/dpkg/info/x.postinst", "passwd = 'abc123456'\n")
+    write(rootfs, "/opt/app/login.py", "self.password = password\ntoken = get_token()\n")
+    assert credentials.secretos_en_claro(ctx_for(rootfs)) == []
+    write(rootfs, "/opt/app/login.py", 'API_KEY = "sk_live_123456789"\n')
+    (finding,) = credentials.secretos_en_claro(ctx_for(rootfs))
+    assert finding.path == "/opt/app/login.py"
+
+
+def test_scripts_escribibles_por_todos_son_altos_y_el_limite_no_oculta_los_graves(tmp_path):
+    entries = [FileMeta(f"/data/a{i:03}", "file", 0o0666) for i in range(150)]
+    entries.append(FileMeta("/mnt/mod/ctrl/autocore.sh", "file", 0o0777, 0, 0))
+    findings = permissions.escribibles_por_todos(meta_ctx(tmp_path, entries))
+    assert findings[0].path == "/mnt/mod/ctrl/autocore.sh" and findings[0].severity is Severity.HIGH
+    assert findings[0].title == "Script o biblioteca escribible por todos"
+
+
+def test_ssh_habilitado_en_systemd(rootfs):
+    wants = rootfs / "etc/systemd/system/multi-user.target.wants"
+    wants.mkdir(parents=True)
+    (wants / "ssh.service").write_text("[Unit]\n")
+    (finding,) = services.servicios_remotos(ctx_for(rootfs))
+    assert finding.title == "Servicio remoto habilitado en systemd: ssh.service"
