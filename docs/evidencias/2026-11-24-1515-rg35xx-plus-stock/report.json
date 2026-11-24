@@ -1,0 +1,58 @@
+{
+  "tool": {
+    "name": "FirmScope",
+    "version": "0.1.0"
+  },
+  "generated_at": "2026-11-24T14:17:16+00:00",
+  "input": {
+    "path": "/home/ivan/firmware/rg35xx_sd.img",
+    "kind": "image",
+    "file_type": "imagen de disco (GPT)",
+    "size": 15634268160,
+    "md5": "9ec3de130d19b0e733e51411ca560ad6",
+    "sha256": "dd2bee30d78630099771e72c012660b09dc7b6729f09417d84618da9ca0d35ae"
+  },
+  "extraction": {
+    "image": "/home/ivan/firmware/rg35xx_sd.img",
+    "dest": "/home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/extracted",
+    "command": [
+      "/home/ivan/.cargo/bin/binwalk",
+      "-M",
+      "-e",
+      "-q",
+      "-C",
+      "/home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/extracted",
+      "-l",
+      "/home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/binwalk.json",
+      "/home/ivan/firmware/rg35xx_sd.img"
+    ],
+    "returncode": 0,
+    "binwalk_version": "3.1.0",
+    "log_path": "/home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/binwalk.json",
+    "stderr_tail": "[2026-11-24T14:17:16Z ERROR binwalk::common] Failed to read file /home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/extracted/rg35xx_sd.img into memory: out of memory",
+    "missing_tools": [],
+    "failed_extractions": [],
+    "rootfs": []
+  },
+  "rootfs": [],
+  "analyzers": [
+    "M3-CRED-001",
+    "M3-CRED-002",
+    "M3-KEY-001",
+    "M3-OTA-001",
+    "M3-PERM-001",
+    "M3-PERM-002",
+    "M3-SVC-001",
+    "M3-SVC-002"
+  ],
+  "errors": [],
+  "summary": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "info": 0,
+    "total": 0
+  },
+  "findings": []
+}

@@ -1,0 +1,16 @@
+$ firmscope analyze /home/ivan/firmware/rg35xx_sd.img --out /home/ivan/firmscope-salidas/2026-11-24-1715-rg35xx-plus-stock
+[M1] image: /home/ivan/firmware/rg35xx_sd.img (imagen de disco (GPT))
+     SHA-256 dd2bee30d78630099771e72c012660b09dc7b6729f09417d84618da9ca0d35ae
+[M2] Extrayendo...
+[M2] Imagen de disco con 7 particiones (sin binwalk):
+     p1 'Roms': vfat, 2,048 MiB -> omitida (vfat: no es un sistema de ficheros Linux)
+     p2 'boot-resource': vfat, 32 MiB -> omitida (vfat: no es un sistema de ficheros Linux)
+     p3 'env': desconocido, 16 MiB -> omitida (desconocido: no es un sistema de ficheros Linux)
+     p4 'boot': android-boot, 64 MiB -> omitida (android-boot: no es un sistema de ficheros Linux)
+     p5 'rootfs': ext2/3/4, 7,168 MiB -> extraída
+     p6 'appfs': ext2/3/4, 4,096 MiB -> extraída
+     p7 'UDISK': ext2/3/4, 1,299 MiB -> extraída
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-24-1715-rg35xx-plus-stock/extracted/p5-rootfs (metadatos: debugfs sobre /home/ivan/firmware/rg35xx_sd.img (offset 0x89400000), 93315 entradas)
+[M3] Analizadores registrados: 8
+[M6] 1266 hallazgos -> /home/ivan/firmscope-salidas/2026-11-24-1715-rg35xx-plus-stock/report.json , /home/ivan/firmscope-salidas/2026-11-24-1715-rg35xx-plus-stock/report.md
+[código de salida: 0 · duración: 265s]

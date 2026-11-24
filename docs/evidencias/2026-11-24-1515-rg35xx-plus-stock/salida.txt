@@ -1,0 +1,8 @@
+$ firmscope analyze /home/ivan/firmware/rg35xx_sd.img --out /home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock
+[M1] image: /home/ivan/firmware/rg35xx_sd.img (imagen de disco (GPT))
+     SHA-256 dd2bee30d78630099771e72c012660b09dc7b6729f09417d84618da9ca0d35ae
+[M2] Extrayendo con binwalk v3...
+[M3] Analizadores registrados: 8
+[M6] 0 hallazgos -> /home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/report.json , /home/ivan/firmscope-salidas/2026-11-24-1515-rg35xx-plus-stock/report.md
+Aviso: no se localizó ningún rootfs Linux.
+[código de salida: 2 · duración: 50s]
