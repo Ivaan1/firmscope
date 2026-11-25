@@ -306,3 +306,29 @@ def test_ssh_habilitado_en_systemd(rootfs):
     (wants / "ssh.service").write_text("[Unit]\n")
     (finding,) = services.servicios_remotos(ctx_for(rootfs))
     assert finding.title == "Servicio remoto habilitado en systemd: ssh.service"
+
+
+def test_actualizador_python_como_el_de_la_rg35xx(rootfs):
+    # Patrón del actualizador de fábrica de la RG35XX Plus (/mnt/mod/update/mod/update.py)
+    write(rootfs, "/mnt/mod/update/mod/update.py",
+          "import zipfile, subprocess, os\n"
+          "dep_files = [\n    (\"mnt.dep\", \"/\"),\n    (\"usr.dep\", \"/\")\n]\n"
+          "os.chmod(bin_file, 0o777)\n"
+          "subprocess.run([\"apt\", \"-y\", \"remove\", \"unattended-upgrades\"])\n")
+    titles = sorted(f.title for f in ota.mecanismo_actualizacion(ctx_for(rootfs)))
+    assert titles == [
+        "Actualización instalada sin verificar la firma",
+        "El actualizador deja ficheros escribibles por todos (777)",
+        "El actualizador desactiva las actualizaciones de seguridad",
+    ]
+
+
+def test_tuplas_a_la_raiz_fuera_de_un_actualizador_no_son_hallazgo(rootfs):
+    write(rootfs, "/usr/bin/tool.py", 'MOUNTS = [("rootfs", "/")]\n')
+    assert ota.mecanismo_actualizacion(ctx_for(rootfs)) == []
+
+
+def test_actualizador_python_con_firma_no_es_hallazgo(rootfs):
+    write(rootfs, "/opt/ota/update.py",
+          'from nacl.signing import VerifyKey\nVerifyKey(k).verify(data)\nz.extractall("/")\n')
+    assert ota.mecanismo_actualizacion(ctx_for(rootfs)) == []
