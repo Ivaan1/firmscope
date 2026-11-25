@@ -59,6 +59,9 @@ class ExtractionResult:
     warnings: list[str] = field(default_factory=list)
     # rootfs -> imagen ext de la que sale (image, offset, subpath), para leer metadatos con debugfs
     ext_sources: dict[str, dict] = field(default_factory=dict)
+    # Particiones Linux extraídas que no son un rootfs completo (p. ej. appfs, datos):
+    # [{"path", "index", "name"}]; se analizan montadas donde diga el fstab del rootfs.
+    auxiliary: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -221,6 +224,15 @@ def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Ext
     )
     found = locate_rootfs(dest)
     result.rootfs = [str(p) for p in found]
+    for part in disk.partitions:
+        if not part.extracted_to:
+            continue
+        base = Path(part.extracted_to)
+        if any(r == base or base in r.parents or r in base.parents for r in found):
+            continue
+        result.auxiliary.append({"path": str(base), "index": part.index, "name": part.name})
+        if part.fs == FS_EXT:
+            result.ext_sources[str(base)] = {"image": str(Path(image).resolve()), "offset": part.start, "subpath": "/"}
     for rootfs in found:
         for part in disk.partitions:
             if part.fs != FS_EXT or not part.extracted_to:

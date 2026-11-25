@@ -254,7 +254,8 @@ add("Tamaño", fmtBytes(input.size));
 add("Extracción", ex.method === "particiones" ? "Tabla de particiones (sin binwalk)"
   : ex.method ? `binwalk ${ex.binwalk_version || ""}` : "Rootfs ya extraído");
 for (const r of R.rootfs || []) {
-  add("Rootfs", r.path, true);
+  const aux = r.mount && r.mount !== "/";
+  add(aux ? `Partición en ${r.mount}` : "Rootfs", r.path, true);
   add("Ficheros", `${(r.entries ?? 0).toLocaleString("es-ES")} · metadatos con ${r.metadata_source || "?"}` +
     (r.owners_known === false ? " (propietarios desconocidos)" : ""));
 }

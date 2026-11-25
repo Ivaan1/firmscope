@@ -38,24 +38,46 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class RootfsContext:
+    """Lo único que ve una regla: el rootfs (o una partición auxiliar) en solo lectura.
+
+    `mount` es dónde está montado este árbol en el dispositivo. Para el rootfs es
+    "/"; para una partición auxiliar (p. ej. appfs en /mnt/vendor) las rutas que
+    ven las reglas llevan ese prefijo, igual que en la consola.
+    """
+
     path: Path
     meta: RootfsMetadata
+    mount: str = "/"
     _links: dict[str, str] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.path = Path(self.path)
+        self.mount = "/" + self.mount.strip("/") if self.mount.strip("/") else "/"
         self._links = self.meta.links()
 
+    def _local(self, path: str) -> str | None:
+        """Ruta dentro de este árbol, o None si la ruta está fuera de su punto de montaje."""
+        if self.mount == "/":
+            return path
+        if path == self.mount:
+            return "/"
+        if path.startswith(self.mount + "/"):
+            return path[len(self.mount):]
+        return None
+
     def entries(self) -> Iterator[FileMeta]:
-        """Todas las entradas del rootfs, ordenadas por ruta."""
+        """Todas las entradas, ordenadas por ruta (con el prefijo del punto de montaje)."""
         for path in sorted(self.meta.entries):
-            yield self.meta.entries[path]
+            entry = self.meta.entries[path]
+            yield entry if self.mount == "/" else replace(entry, path=self.mount + path.rstrip("/"))
 
     def resolve(self, path: str) -> Path | None:
-        return resolve_in_rootfs(self.path, path, self._links)
+        local = self._local(path)
+        return None if local is None else resolve_in_rootfs(self.path, local, self._links)
 
     def read(self, path: str, max_bytes: int = 16 * 1024 * 1024) -> bytes | None:
-        return read_file_safe(self.path, path, max_bytes, self._links)
+        local = self._local(path)
+        return None if local is None else read_file_safe(self.path, local, max_bytes, self._links)
 
 
 AnalyzerFunc = Callable[[RootfsContext], Iterable[Finding]]

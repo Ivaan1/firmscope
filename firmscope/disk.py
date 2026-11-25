@@ -19,6 +19,8 @@ en el informe.
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 import shutil
 import struct
 import subprocess
@@ -228,4 +230,37 @@ def extract_partitions(image: str | Path, dest: str | Path, timeout: int) -> Dis
             result.warnings.append(
                 f"Partición {part.index} ({part.fs}) no se pudo extraer: {proc.stderr.strip()[-300:]}"
             )
+    return result
+
+
+# --------------------------------------------------------------------------
+# Puntos de montaje de las particiones auxiliares
+# --------------------------------------------------------------------------
+
+_SPEC_PART_RE = re.compile(r"^/dev/(?:mmcblk\d+p|sd[a-z]|nvme\d+n\d+p|vd[a-z])(\d+)$")
+
+
+def mount_points(fstab: str, partitions: list[dict]) -> dict[int, str]:
+    """Punto de montaje de cada partición (índice -> ruta) según el fstab del rootfs.
+
+    Reconoce /dev/mmcblk0pN (y similares) por número de partición, y
+    PARTLABEL=/LABEL= por el nombre de la partición en la tabla GPT.
+    """
+    by_name = {p["name"]: p["index"] for p in partitions if p.get("name")}
+    result: dict[int, str] = {}
+    for raw in fstab.splitlines():
+        line = raw.split("#", 1)[0].split()
+        if len(line) < 2 or not line[1].startswith("/") or line[1] == "/":
+            continue
+        spec, mount = line[0], line[1]
+        index = None
+        m = _SPEC_PART_RE.match(spec)
+        if m:
+            index = int(m.group(1))
+        elif "=" in spec:
+            key, _, value = spec.partition("=")
+            if key in ("PARTLABEL", "LABEL") and value in by_name:
+                index = by_name[value]
+        if index is not None and index not in result:
+            result[index] = posixpath.normpath(mount)
     return result

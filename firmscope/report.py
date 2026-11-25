@@ -110,6 +110,8 @@ def render_markdown(report: dict) -> str:
         lines.append("_No se localizó ningún rootfs._")
     for r in report["rootfs"]:
         lines.append(f"- `{r['path']}`")
+        if r.get("mount") and r["mount"] != "/":
+            lines.append(f"  - Partición auxiliar, analizada como montada en `{r['mount']}`")
         if r.get("metadata_source") == "debugfs":
             lines.append(f"  - Metadatos leídos con debugfs de `{r.get('metadata_image')}`")
         elif r.get("metadata_source"):

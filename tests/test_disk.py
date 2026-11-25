@@ -202,3 +202,41 @@ def test_errores_de_binwalk_se_recogen():
     stderr = ("[2026-11-24T14:17:16Z INFO binwalk] ok\n"
               "[2026-11-24T14:17:16Z ERROR binwalk::extractors] fallo raro\n")
     assert ex.binwalk_errors(stderr) == ["fallo raro"]
+
+
+# --- Particiones auxiliares ---------------------------------------------------
+
+def test_puntos_de_montaje_desde_fstab():
+    parts = [{"index": 5, "name": "rootfs"}, {"index": 6, "name": "appfs"}, {"index": 7, "name": "UDISK"}]
+    fstab = ("# <file system> <mount point>\n"
+             "/dev/mmcblk0p5 / ext4 defaults 0 1\n"
+             "/dev/mmcblk0p6  /mnt/vendor/  ext4 ro 0 2\n"
+             "PARTLABEL=UDISK /mnt/data ext4 defaults 0 2\n"
+             "proc /proc proc defaults 0 0\n")
+    assert disk.mount_points(fstab, parts) == {6: "/mnt/vendor", 7: "/mnt/data"}
+
+
+def test_cli_analiza_particion_auxiliar_montada_segun_fstab(tmp_path):
+    src = make_rootfs(tmp_path / "src")
+    (src / "etc" / "fstab").write_text("/dev/mmcblk0p3 /mnt/vendor ext4 defaults 0 2\n")
+    app_dir = tmp_path / "appsrc"
+    (app_dir / "bin").mkdir(parents=True)
+    script = app_dir / "bin" / "lanzador.sh"
+    script.write_text("#!/bin/sh\nexit 0\n")
+    script.chmod(0o777)  # escribible por todos: lo detecta M3-PERM-002
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(fat32_boot(), "boot"), (mkext4(src, tmp_path / "fs.ext4"), "rootfs"),
+                   (mkext4(app_dir, tmp_path / "app.ext4", 8), "appfs")])
+    out = tmp_path / "out"
+
+    result = CliRunner().invoke(app, ["analyze", str(img), "--out", str(out)])
+
+    assert result.exit_code == 0, result.output
+    assert "partición auxiliar p3 'appfs' en /mnt/vendor (según /etc/fstab)" in result.output
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    mounts = [r["mount"] for r in report["rootfs"]]
+    assert mounts == ["/", "/mnt/vendor"]
+    assert report["rootfs"][1]["metadata_source"] == "debugfs"
+    # El hallazgo sale con la ruta que tiene en la consola, no con la de la partición.
+    perm = [f for f in report["findings"] if f["rule_id"] == "M3-PERM-002"]
+    assert [(f["path"], f["severity"]) for f in perm] == [("/mnt/vendor/bin/lanzador.sh", "high")]
