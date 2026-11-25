@@ -7,8 +7,9 @@
 #   bash scripts/ejecutar-con-evidencias.sh ~/firmware/rg35xx-plus.img rg35xx-plus-stock \
 #       "Volcado de la microSD de fábrica con Win32 Disk Imager"
 #
-# La extracción va a ~/firmscope-salidas/ (fuera del repo). Al repo solo se copian
-# la salida de consola, los informes y una ficha README.md que hay que revisar.
+# La extracción va a ~/firmscope-salidas/ (fuera del repo) y se borra al terminar
+# (FIRMSCOPE_CONSERVAR=1 para conservarla). Al repo solo se copian la salida de
+# consola, los informes (JSON, Markdown y el dashboard HTML) y una ficha README.md.
 set -uo pipefail
 
 if [[ $# -lt 3 ]]; then
@@ -118,8 +119,19 @@ firmscope analyze <entrada> --out <salida> $*
 <!-- Revisar a mano: falsos positivos, fallos de la herramienta, diferencias con ejecuciones anteriores -->
 EOF
 
+# 5. La extracción ocupa varios GB por análisis dentro del disco de WSL, que no se
+#    encoge solo: se borra salvo que se pida conservarla (FIRMSCOPE_CONSERVAR=1).
+#    Los informes ya están copiados en la carpeta de evidencias.
+if [[ "${FIRMSCOPE_CONSERVAR:-0}" != "1" ]]; then
+    rm -rf "$out/extracted"
+    extraccion="borrada para no llenar el disco (FIRMSCOPE_CONSERVAR=1 para conservarla)"
+else
+    extraccion="$out"
+fi
+
 echo
 echo "Evidencia guardada en: ${evid#"$repo"/}"
-echo "Extracción (fuera del repo): $out"
+echo "Extracción: $extraccion"
+echo "Espacio libre: $(df -h "$HOME" | awk 'NR==2 {print $4}')"
 echo "Revisa la ficha (versión del firmware y observaciones) y añade capturas en capturas/."
 exit "$codigo"
