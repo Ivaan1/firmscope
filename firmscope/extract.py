@@ -206,10 +206,10 @@ def failed_extractions(log_path: Path) -> list[str]:
     return failed
 
 
-def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
+def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT, progress=None) -> ExtractionResult:
     """Imagen de disco: extrae solo las particiones Linux, sin binwalk (ver firmscope.disk)."""
     try:
-        disk = extract_partitions(image, dest, timeout=timeout)
+        disk = extract_partitions(image, dest, timeout=timeout, progress=progress)
     except DiskError as exc:
         raise BinwalkError(str(exc)) from exc
     result = ExtractionResult(
@@ -248,7 +248,7 @@ def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Ext
     return result
 
 
-def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
+def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT, progress=None) -> ExtractionResult:
     """Extrae la imagen y localiza los rootfs. Punto de entrada de M2.
 
     Si la imagen tiene tabla de particiones (volcado de una microSD) se extraen
@@ -260,7 +260,7 @@ def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT)
     except (DiskError, OSError):
         has_partitions = False
     if has_partitions:
-        return extract_disk(image, dest, timeout=timeout)
+        return extract_disk(image, dest, timeout=timeout, progress=progress)
     result = run_binwalk(image, dest, timeout=timeout)
     result.rootfs = [str(p) for p in locate_rootfs(dest)]
     return result

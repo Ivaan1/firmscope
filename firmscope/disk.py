@@ -27,6 +27,7 @@ import subprocess
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from firmscope.metadata import find_debugfs
 
@@ -184,8 +185,22 @@ def _dir_name(part: Partition) -> str:
     return f"p{part.index}" + (f"-{label}" if label else "")
 
 
-def extract_partitions(image: str | Path, dest: str | Path, timeout: int) -> DiskExtraction:
-    """Extrae las particiones Linux de una imagen de disco en `dest/<pN>/`."""
+# Por debajo de este espacio libre se avisa: con el disco lleno debugfs se arrastra o falla.
+MIN_FREE_BYTES = 2 * 1024**3
+
+
+def extract_partitions(
+    image: str | Path,
+    dest: str | Path,
+    timeout: int,
+    progress: Callable[[Partition], None] | None = None,
+) -> DiskExtraction:
+    """Extrae las particiones Linux de una imagen de disco en `dest/<pN>/`.
+
+    Si una partición falla (p. ej. supera el tiempo límite) se anota en el informe
+    y se sigue con las demás: un fallo en una partición de datos no debe impedir
+    analizar el rootfs. `progress` se llama antes de extraer cada partición.
+    """
     image, dest = Path(image).resolve(), Path(dest)
     if "?" in str(image):
         raise DiskError(f"La ruta de la imagen contiene '?', debugfs no la admite: {image}")
@@ -203,6 +218,12 @@ def extract_partitions(image: str | Path, dest: str | Path, timeout: int) -> Dis
         if part.fs not in LINUX_FS:
             part.action = f"omitida ({part.fs}: no es un sistema de ficheros Linux)"
             continue
+        free = shutil.disk_usage(dest).free
+        if free < MIN_FREE_BYTES:
+            result.warnings.append(
+                f"Queda poco espacio en disco ({free / 1024**3:.1f} GiB libres) al extraer la partición "
+                f"{part.index}: la extracción puede fallar o ir muy lenta. Borra análisis antiguos."
+            )
         out = dest / _dir_name(part)
         out.mkdir()
         if part.fs == FS_EXT:
@@ -221,7 +242,14 @@ def extract_partitions(image: str | Path, dest: str | Path, timeout: int) -> Dis
             out.rmdir()  # unsquashfs crea el directorio de destino
             command = [unsquashfs, "-no-progress", "-no-xattrs", "-o", str(part.start), "-d", str(out), str(image)]
         result.commands.append(command)
-        proc = _run(command, cwd=out if part.fs == FS_EXT else dest, timeout=timeout)
+        if progress:
+            progress(part)
+        try:
+            proc = _run(command, cwd=out if part.fs == FS_EXT else dest, timeout=timeout)
+        except DiskError as exc:
+            part.action = f"error: {exc}"
+            result.warnings.append(f"Partición {part.index} ({part.fs}) sin extraer del todo: {exc}")
+            continue
         if out.exists() and any(out.iterdir()):
             part.action = "extraída"
             part.extracted_to = str(out)
@@ -255,16 +283,31 @@ def _partition_index(spec: str, by_name: dict[str, int]) -> int | None:
     return None
 
 
+_ASSIGN_RE = re.compile(r"^\s*(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w*)=([\"']?)([^\"'\s;]*)\2\s*(?:[;#]|$)")
+_VAR_RE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+
+
 def _mount_commands(script: str):
-    """(dispositivo, destino) de cada `mount DISPOSITIVO DESTINO` de un script de shell."""
+    """(dispositivo, destino) de cada `mount DISPOSITIVO DESTINO` de un script de shell.
+
+    Sustituye las variables asignadas con un valor fijo en el mismo script
+    (VENDOR_DEV="/dev/mmcblk0p6" ... mount $VENDOR_DEV /mnt/vendor). No ejecuta nada.
+    """
+    variables = {}
+    for raw in script.splitlines():
+        m = _ASSIGN_RE.match(raw)
+        if m and "$" not in m.group(3) and "`" not in m.group(3):
+            variables.setdefault(m.group(1), m.group(3))
     for raw in script.splitlines():
         line = raw.split("#", 1)[0]
+        line = _VAR_RE.sub(lambda m: variables.get(m.group(1), m.group(0)), line)
         for part in re.split(r"[;&|]+", line):
             words = part.split()
-            if "mount" not in words:
+            command = next((i for i, w in enumerate(words) if posixpath.basename(w) == "mount"), None)
+            if command is None:
                 continue
             args, skip = [], False
-            for w in words[words.index("mount") + 1:]:
+            for w in words[command + 1:]:
                 if skip:
                     skip = False
                 elif w in _MOUNT_OPTS_WITH_ARG:

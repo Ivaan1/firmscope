@@ -91,7 +91,11 @@ def analyze(
     if info.kind == KIND_IMAGE:
         typer.echo("[M2] Extrayendo...")
         try:
-            result = extract(entrada, out / "extracted", timeout=timeout)
+            result = extract(
+                entrada, out / "extracted", timeout=timeout,
+                progress=lambda p: typer.echo(
+                    f"[M2] Extrayendo p{p.index} '{p.name}' ({p.fs}, {p.size / 2**20:,.0f} MiB)..."),
+            )
         except BinwalkError as exc:
             typer.secho(f"Error de extracción: {exc}", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)

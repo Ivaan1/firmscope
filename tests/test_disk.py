@@ -216,6 +216,17 @@ def test_puntos_de_montaje_desde_fstab():
     assert disk.mount_points(fstab, parts) == {6: "/mnt/vendor", 7: "/mnt/data"}
 
 
+def test_puntos_de_montaje_como_el_launcher_de_la_rg35xx():
+    # Líneas reales de /etc/init.d/launcher.sh de la RG35XX Plus (fstab vacío)
+    script = ('VENDOR_DEV="/dev/mmcblk0p6"\n'
+              "if [ -b $VENDOR_DEV ]; then\n"
+              "\t\t/usr/bin/mount -t ext4 -o rw,noatime,nodiratime $VENDOR_DEV /mnt/vendor\n"
+              "fi\n"
+              "umount ${OTRO} /mnt/x\n")
+    parts = [{"index": 6, "name": "appfs"}]
+    assert disk.mount_points("# UNCONFIGURED FSTAB FOR BASE SYSTEM\n", parts, [script]) == {6: "/mnt/vendor"}
+
+
 def test_puntos_de_montaje_desde_scripts_de_arranque():
     parts = [{"index": 6, "name": "appfs"}, {"index": 7, "name": "UDISK"}, {"index": 1, "name": "Roms"}]
     script = ("#!/bin/sh\n"
@@ -252,3 +263,37 @@ def test_cli_analiza_particion_auxiliar_montada_segun_fstab(tmp_path):
     # El hallazgo sale con la ruta que tiene en la consola, no con la de la partición.
     perm = [f for f in report["findings"] if f["rule_id"] == "M3-PERM-002"]
     assert [(f["path"], f["severity"]) for f in perm] == [("/mnt/vendor/bin/lanzador.sh", "high")]
+
+
+def test_una_particion_que_falla_no_impide_extraer_las_demas(tmp_path, monkeypatch):
+    src = make_rootfs(tmp_path / "src")
+    datos = tmp_path / "datos"
+    datos.mkdir()
+    (datos / "x").write_text("x")
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(mkext4(datos, tmp_path / "d.ext4", 8), "UDISK"), (mkext4(src, tmp_path / "fs.ext4"), "rootfs")])
+    real_run, calls = disk._run, []
+
+    def flaky_run(command, cwd, timeout):
+        calls.append(command)
+        if len(calls) == 1:  # la primera partición (UDISK) se cuelga
+            raise disk.DiskError("debugfs superó el tiempo límite de 900 s")
+        return real_run(command, cwd, timeout)
+
+    monkeypatch.setattr(disk, "_run", flaky_run)
+    seen = []
+    result = ex.extract(img, tmp_path / "out", progress=lambda p: seen.append(p.name))
+
+    assert seen == ["UDISK", "rootfs"]
+    assert result.partitions[0]["action"].startswith("error: debugfs superó el tiempo límite")
+    assert result.partitions[1]["action"] == "extraída" and len(result.rootfs) == 1
+    assert any("UDISK" not in w and "tiempo límite" in w for w in result.warnings)
+
+
+def test_avisa_si_queda_poco_espacio(tmp_path, monkeypatch):
+    src = make_rootfs(tmp_path / "src")
+    img = tmp_path / "sd.img"
+    make_gpt(img, [(mkext4(src, tmp_path / "fs.ext4"), "rootfs")])
+    monkeypatch.setattr(disk.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(100, 99, 1))
+    result = ex.extract(img, tmp_path / "out")
+    assert any("poco espacio" in w for w in result.warnings)
