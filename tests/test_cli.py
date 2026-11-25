@@ -20,6 +20,7 @@ def test_analyze_rootfs_directory(rootfs, tmp_path):
     assert data["rootfs"][0]["metadata_source"] == "lstat"
     assert (out / "metadata-0.json").exists()
     assert (out / "report.md").exists()
+    assert (out / "report.html").read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 
 def test_analyze_runs_registered_analyzers(rootfs, tmp_path, monkeypatch):

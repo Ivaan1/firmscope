@@ -1,7 +1,8 @@
 """M6 · Informe.
 
 Exporta los resultados a JSON y Markdown, con los hallazgos ordenados por
-severidad (más grave primero). HTML y dashboard llegan en la entrega final.
+severidad (más grave primero). El informe HTML con dashboard está en
+`report_html.py`.
 """
 
 from __future__ import annotations

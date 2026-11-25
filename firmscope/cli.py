@@ -12,6 +12,7 @@ from firmscope.extract import DEFAULT_TIMEOUT, BinwalkError, extract, locate_roo
 from firmscope.ingest import KIND_IMAGE, IngestError, ingest
 from firmscope.metadata import SOURCE_DEBUGFS, ExtSource, collect_metadata
 from firmscope.report import build_report, write_json, write_markdown, write_metadata
+from firmscope.report_html import write_html
 
 app = typer.Typer(
     help="FirmScope: análisis de seguridad de firmware de consolas portátiles clon.",
@@ -118,7 +119,9 @@ def analyze(
     )
     json_path = write_json(report, out / "report.json")
     md_path = write_markdown(report, out / "report.md")
+    html_path = write_html(report, out / "report.html")
     typer.echo(f"[M6] {report['summary']['total']} hallazgos -> {json_path} , {md_path}")
+    typer.echo(f"[M6] Dashboard: {html_path}")
 
     if not rootfs:
         typer.secho("Aviso: no se localizó ningún rootfs Linux.", fg=typer.colors.YELLOW, err=True)
