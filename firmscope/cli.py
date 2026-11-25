@@ -46,12 +46,16 @@ def _ext_source(extraction: dict | None, rootfs: Path) -> ExtSource | None:
 def _auxiliary_contexts(extraction: dict, main: analyzers.RootfsContext, out: Path, start: int) -> list:
     """Particiones auxiliares (appfs, datos...) montadas donde diga el fstab del rootfs."""
     fstab = (main.read("/etc/fstab") or b"").decode("utf-8", "replace")
-    mounts = mount_points(fstab, extraction.get("partitions", []))
+    boot = [e.path for e in main.entries() if e.kind == "file" and (
+        e.path.startswith(("/etc/init.d/", "/etc/rc")) or e.path.endswith(".mount")
+        and e.path.startswith(("/etc/systemd/", "/lib/systemd/", "/usr/lib/systemd/")))]
+    scripts = [(main.read(p, max_bytes=512 * 1024) or b"").decode("utf-8", "replace") for p in boot]
+    mounts = mount_points(fstab, extraction.get("partitions", []), scripts)
     contexts = []
     for i, aux in enumerate(extraction["auxiliary"], start=start):
         path = Path(aux["path"])
         mount = mounts.get(aux["index"])
-        origin = "según /etc/fstab"
+        origin = "según /etc/fstab o los scripts de arranque"
         if mount is None:
             # Sin entrada en fstab no se sabe dónde se monta: ruta inventada y visible como tal.
             mount, origin = f"/particion-{path.name}", "punto de montaje desconocido"

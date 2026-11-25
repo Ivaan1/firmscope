@@ -216,6 +216,18 @@ def test_puntos_de_montaje_desde_fstab():
     assert disk.mount_points(fstab, parts) == {6: "/mnt/vendor", 7: "/mnt/data"}
 
 
+def test_puntos_de_montaje_desde_scripts_de_arranque():
+    parts = [{"index": 6, "name": "appfs"}, {"index": 7, "name": "UDISK"}, {"index": 1, "name": "Roms"}]
+    script = ("#!/bin/sh\n"
+              "# mount /dev/mmcblk0p1 /comentado\n"
+              "mount -t ext4 -o ro /dev/mmcblk0p6 /mnt/vendor\n"
+              "mkdir -p /mnt/data && mount /dev/disk/by-partlabel/UDISK /mnt/data || echo fallo\n"
+              "mount -t vfat $SDCARD /mnt/sdcard\n"
+              "umount /mnt/tmp\n")
+    assert disk.mount_points("# UNCONFIGURED FSTAB FOR BASE SYSTEM\n", parts, [script]) == {
+        6: "/mnt/vendor", 7: "/mnt/data"}
+
+
 def test_cli_analiza_particion_auxiliar_montada_segun_fstab(tmp_path):
     src = make_rootfs(tmp_path / "src")
     (src / "etc" / "fstab").write_text("/dev/mmcblk0p3 /mnt/vendor ext4 defaults 0 2\n")
@@ -232,7 +244,7 @@ def test_cli_analiza_particion_auxiliar_montada_segun_fstab(tmp_path):
     result = CliRunner().invoke(app, ["analyze", str(img), "--out", str(out)])
 
     assert result.exit_code == 0, result.output
-    assert "partición auxiliar p3 'appfs' en /mnt/vendor (según /etc/fstab)" in result.output
+    assert "partición auxiliar p3 'appfs' en /mnt/vendor (según /etc/fstab" in result.output
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     mounts = [r["mount"] for r in report["rootfs"]]
     assert mounts == ["/", "/mnt/vendor"]

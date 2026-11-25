@@ -238,29 +238,65 @@ def extract_partitions(image: str | Path, dest: str | Path, timeout: int) -> Dis
 # --------------------------------------------------------------------------
 
 _SPEC_PART_RE = re.compile(r"^/dev/(?:mmcblk\d+p|sd[a-z]|nvme\d+n\d+p|vd[a-z])(\d+)$")
+_SPEC_NAME_RE = re.compile(r"^/dev/(?:block/by-name|disk/by-partlabel|disk/by-label)/([\w.-]+)$")
+_MOUNT_OPTS_WITH_ARG = {"-t", "-o", "-L", "-U", "--types", "--options"}
 
 
-def mount_points(fstab: str, partitions: list[dict]) -> dict[int, str]:
-    """Punto de montaje de cada partición (índice -> ruta) según el fstab del rootfs.
+def _partition_index(spec: str, by_name: dict[str, int]) -> int | None:
+    m = _SPEC_PART_RE.match(spec)
+    if m:
+        return int(m.group(1))
+    m = _SPEC_NAME_RE.match(spec)
+    if m:
+        return by_name.get(m.group(1))
+    key, sep, value = spec.partition("=")
+    if sep and key in ("PARTLABEL", "LABEL"):
+        return by_name.get(value.strip("\"'"))
+    return None
 
-    Reconoce /dev/mmcblk0pN (y similares) por número de partición, y
-    PARTLABEL=/LABEL= por el nombre de la partición en la tabla GPT.
+
+def _mount_commands(script: str):
+    """(dispositivo, destino) de cada `mount DISPOSITIVO DESTINO` de un script de shell."""
+    for raw in script.splitlines():
+        line = raw.split("#", 1)[0]
+        for part in re.split(r"[;&|]+", line):
+            words = part.split()
+            if "mount" not in words:
+                continue
+            args, skip = [], False
+            for w in words[words.index("mount") + 1:]:
+                if skip:
+                    skip = False
+                elif w in _MOUNT_OPTS_WITH_ARG:
+                    skip = True
+                elif not w.startswith("-"):
+                    args.append(w.strip("\"'"))
+            if len(args) >= 2:
+                yield args[0], args[1]
+
+
+def mount_points(fstab: str, partitions: list[dict], scripts: list[str] = ()) -> dict[int, str]:
+    """Punto de montaje de cada partición (índice -> ruta).
+
+    Fuentes, por orden: /etc/fstab del rootfs y los `mount` de sus scripts de
+    arranque (hay firmwares, como el de la RG35XX Plus, con el fstab vacío que
+    montan desde un script). Reconoce /dev/mmcblk0pN y similares por número de
+    partición, y PARTLABEL=, LABEL= y /dev/disk/by-partlabel/ por nombre.
     """
     by_name = {p["name"]: p["index"] for p in partitions if p.get("name")}
-    result: dict[int, str] = {}
+    pairs = []
     for raw in fstab.splitlines():
         line = raw.split("#", 1)[0].split()
-        if len(line) < 2 or not line[1].startswith("/") or line[1] == "/":
+        if len(line) >= 2:
+            pairs.append((line[0], line[1]))
+    for script in scripts:
+        pairs.extend(_mount_commands(script))
+
+    result: dict[int, str] = {}
+    for spec, mount in pairs:
+        if not mount.startswith("/") or mount == "/" or "$" in mount:
             continue
-        spec, mount = line[0], line[1]
-        index = None
-        m = _SPEC_PART_RE.match(spec)
-        if m:
-            index = int(m.group(1))
-        elif "=" in spec:
-            key, _, value = spec.partition("=")
-            if key in ("PARTLABEL", "LABEL") and value in by_name:
-                index = by_name[value]
+        index = _partition_index(spec, by_name)
         if index is not None and index not in result:
             result[index] = posixpath.normpath(mount)
     return result
