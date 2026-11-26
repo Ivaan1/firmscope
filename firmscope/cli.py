@@ -74,8 +74,14 @@ def analyze(
     entrada: Path = typer.Argument(..., exists=True, help="Imagen de firmware o directorio con el rootfs ya extraído."),
     out: Path = typer.Option(..., "--out", "-o", help="Directorio de salida (informes y extracción)."),
     timeout: int = typer.Option(DEFAULT_TIMEOUT, help="Tiempo máximo de binwalk, en segundos."),
+    extract_dir: Path | None = typer.Option(
+        None, "--extract-dir",
+        help="Dónde extraer (por defecto <out>/extracted). En Docker conviene un volumen "
+             "propio: escribir miles de ficheros en una carpeta de Windows montada es muy lento.",
+    ),
 ) -> None:
     """Ingesta, extracción, análisis estático e informe."""
+    extracted = extract_dir or out / "extracted"
     out.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -92,7 +98,7 @@ def analyze(
         typer.echo("[M2] Extrayendo...")
         try:
             result = extract(
-                entrada, out / "extracted", timeout=timeout,
+                entrada, extracted, timeout=timeout, log_path=out / "binwalk.json",
                 progress=lambda p: typer.echo(
                     f"[M2] Extrayendo p{p.index} '{p.name}' ({p.fs}, {p.size / 2**20:,.0f} MiB)..."),
             )
@@ -126,7 +132,7 @@ def analyze(
     for i, r in enumerate(rootfs):
         meta = collect_metadata(
             r,
-            extraction_root=out / "extracted" if info.kind == KIND_IMAGE else None,
+            extraction_root=extracted if info.kind == KIND_IMAGE else None,
             trusted_images=[info.path] if info.kind == KIND_IMAGE else (),
             source=_ext_source(extraction, r),
         )

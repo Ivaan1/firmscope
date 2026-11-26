@@ -51,3 +51,23 @@ def test_analyze_without_rootfs_exits_2(tmp_path):
 def test_version():
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0 and "FirmScope" in result.output
+
+
+def test_extract_dir_separa_la_extraccion_de_los_informes(tmp_path, monkeypatch):
+    from firmscope import cli
+    from firmscope.extract import ExtractionResult
+
+    img = tmp_path / "fw.bin"
+    img.write_bytes(b"\x00" * 1024)
+    seen = {}
+
+    def fake_extract(image, dest, timeout, progress=None, log_path=None):
+        seen["dest"] = dest
+        return ExtractionResult(image=str(image), dest=str(dest), command=[], returncode=0, binwalk_version="x")
+
+    monkeypatch.setattr(cli, "extract", fake_extract)
+    out, ext = tmp_path / "out", tmp_path / "volumen"
+    result = CliRunner().invoke(cli.app, ["analyze", str(img), "--out", str(out), "--extract-dir", str(ext)])
+    assert result.exit_code == 2, result.output  # sin rootfs, pero el informe se genera
+    assert seen["dest"] == ext
+    assert (out / "report.html").exists() and not (out / "extracted").exists()

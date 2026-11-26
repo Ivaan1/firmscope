@@ -66,7 +66,13 @@ RUN pip install /src && rm -rf /src
 # La imagen oficial de ubuntu:24.04 ya trae el usuario "ubuntu" con UID 1000: se
 # elimina para que "analista" tenga ese UID (el habitual del primer usuario en Linux).
 RUN if id -u ubuntu >/dev/null 2>&1; then userdel --remove ubuntu; fi \
- && useradd --create-home --uid 1000 analista
+ && useradd --create-home --uid 1000 analista \
+ && mkdir /extraccion && chown analista:analista /extraccion
+# /extraccion: donde se extrae el firmware. Se monta un volumen de Docker ahí
+# (rápido, dentro de la máquina virtual de Docker) y en /salida, la carpeta del
+# usuario, solo se escriben los informes. Escribir miles de ficheros en una
+# carpeta de Windows montada es muy lento.
+VOLUME /extraccion
 USER analista
 WORKDIR /salida
 ENTRYPOINT ["firmscope"]

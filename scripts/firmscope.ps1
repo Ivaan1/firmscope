@@ -29,7 +29,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $Nombre,
     [string] $Origen = "",
     [string] $Salidas = "",
-    [switch] $Conservar
+    [switch] $Conservar   # mantiene el volumen de Docker con la extracción
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,11 +43,14 @@ if (-not $Salidas) { $Salidas = Join-Path $carpetaEntrada "firmscope-salidas" }
 $out = Join-Path $Salidas "$sello-$Nombre"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+# La extracción va a un volumen de Docker (rápido); en $out solo quedan los informes.
+$volumen = "firmscope-extraccion-$sello"
 $docker = @(
     "run", "--rm", "--network", "none", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
     "-v", "${carpetaEntrada}:/entrada:ro", "-v", "${out}:/salida",
-    "firmscope", "analyze", "/entrada/$fichero", "--out", "/salida"
+    "-v", "${volumen}:/extraccion",
+    "firmscope", "analyze", "/entrada/$fichero", "--out", "/salida", "--extract-dir", "/extraccion"
 )
 
 # Datos del entorno para la ficha (antes de ejecutar)
@@ -68,9 +71,11 @@ $duracion = [int]((Get-Date) - $inicio).TotalSeconds
 $salida | ForEach-Object { Write-Host $_ }
 Write-Host "[código de salida: $codigo · duración: ${duracion}s]"
 
-if (-not $Conservar) {
-    # La extracción ocupa varios GB por análisis; los informes quedan en $out.
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $out "extracted")
+if ($Conservar) {
+    Write-Host "Extracción conservada en el volumen de Docker '$volumen' (docker volume rm $volumen para borrarla)."
+} else {
+    # La extracción ocupa varios GB por análisis; los informes ya están en $out.
+    docker volume rm $volumen 2>$null | Out-Null
 }
 
 if ($Origen) {

@@ -99,7 +99,8 @@ def binwalk_version(exe: str) -> str:
     return match.group(0)
 
 
-def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> ExtractionResult:
+def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT,
+                log_path: Path | None = None) -> ExtractionResult:
     """Extrae `image` de forma recursiva en `dest` con binwalk v3."""
     exe = find_binwalk()
     version = binwalk_version(exe)
@@ -108,7 +109,7 @@ def run_binwalk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT) -> Extr
     if any(dest.iterdir()):
         raise BinwalkError(f"El directorio de extracción no está vacío: {dest}")
 
-    log_path = dest.parent / "binwalk.json"
+    log_path = Path(log_path) if log_path else dest.parent / "binwalk.json"
     # -M: recursivo (imagen de disco -> particiones -> sistemas de ficheros)
     # -e: extraer, -C: directorio de salida, -l: log JSON para trazabilidad
     command = [exe, "-M", "-e", "-q", "-C", str(dest), "-l", str(log_path), str(image)]
@@ -248,7 +249,8 @@ def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT, progre
     return result
 
 
-def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT, progress=None) -> ExtractionResult:
+def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT, progress=None,
+            log_path: str | Path | None = None) -> ExtractionResult:
     """Extrae la imagen y localiza los rootfs. Punto de entrada de M2.
 
     Si la imagen tiene tabla de particiones (volcado de una microSD) se extraen
@@ -261,7 +263,7 @@ def extract(image: str | Path, dest: str | Path, timeout: int = DEFAULT_TIMEOUT,
         has_partitions = False
     if has_partitions:
         return extract_disk(image, dest, timeout=timeout, progress=progress)
-    result = run_binwalk(image, dest, timeout=timeout)
+    result = run_binwalk(image, dest, timeout=timeout, log_path=log_path)
     result.rootfs = [str(p) for p in locate_rootfs(dest)]
     return result
 

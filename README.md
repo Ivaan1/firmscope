@@ -132,8 +132,14 @@ Sin el script, el equivalente es:
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
   --read-only --tmpfs /tmp \
   -v "<carpeta de la imagen>:/entrada:ro" -v "<carpeta de salida>:/salida" \
-  firmscope analyze /entrada/<imagen> --out /salida
+  -v firmscope-extraccion:/extraccion \
+  firmscope analyze /entrada/<imagen> --out /salida --extract-dir /extraccion
+docker volume rm firmscope-extraccion      # borra la extracción (varios GB)
 ```
+
+La extracción va a un volumen de Docker y no a la carpeta de salida. En Windows, escribir los
+miles de ficheros de un rootfs en una carpeta montada es muy lento; dentro del volumen va a la
+velocidad del disco. En la carpeta de salida solo quedan los informes.
 
 El contenedor aísla el análisis del firmware, que es entrada no confiable:
 - No tiene red.
