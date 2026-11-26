@@ -63,7 +63,10 @@ COPY firmscope /src/firmscope
 RUN pip install /src && rm -rf /src
 
 # El firmware es entrada no confiable: el análisis corre como usuario sin privilegios.
-RUN useradd --create-home --uid 1000 analista
+# La imagen oficial de ubuntu:24.04 ya trae el usuario "ubuntu" con UID 1000: se
+# elimina para que "analista" tenga ese UID (el habitual del primer usuario en Linux).
+RUN if id -u ubuntu >/dev/null 2>&1; then userdel --remove ubuntu; fi \
+ && useradd --create-home --uid 1000 analista
 USER analista
 WORKDIR /salida
 ENTRYPOINT ["firmscope"]
