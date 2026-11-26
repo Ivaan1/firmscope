@@ -332,3 +332,16 @@ def test_actualizador_python_con_firma_no_es_hallazgo(rootfs):
     write(rootfs, "/opt/ota/update.py",
           'from nacl.signing import VerifyKey\nVerifyKey(k).verify(data)\nz.extractall("/")\n')
     assert ota.mecanismo_actualizacion(ctx_for(rootfs)) == []
+
+
+def test_secretos_ignora_ficheros_de_traduccion(rootfs):
+    # Visto en la RG35XX Plus: los idiomas de PPSSPP (/mnt/vendor/deep/ppsspp/assets/lang/*.ini)
+    base = "/mnt/vendor/deep/ppsspp/assets/lang"
+    write(rootfs, f"{base}/es_ES.ini", "[Dialog]\nPassword = Contraseña\npassword. = Falsch\n")
+    write(rootfs, "/opt/app/locale/es/messages.po", 'msgid "password"\nmsgstr "contraseña"\npassword = secreta123\n')
+    write(rootfs, "/opt/app/lang/fr.ini", "Password=MotDePasse\n")
+    assert credentials.secretos_en_claro(ctx_for(rootfs)) == []
+    # Un fichero de configuración normal sigue detectándose
+    write(rootfs, "/opt/app/config.ini", "password = Secreta123\n")
+    (finding,) = credentials.secretos_en_claro(ctx_for(rootfs))
+    assert finding.path == "/opt/app/config.ini"

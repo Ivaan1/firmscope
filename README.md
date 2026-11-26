@@ -97,6 +97,27 @@ Las reglas son heurísticas y estáticas:
 - Los secretos nunca aparecen completos en el informe: se muestran los dos primeros
   caracteres y la longitud, y de las claves privadas solo la cabecera.
 
+## Métricas: firmware vulnerable de referencia
+
+`scripts/firmware_referencia.py` genera un volcado de disco GPT (como el de una microSD) con
+un fallo sembrado por cada regla, incluidos hallazgos críticos, y señuelos que no deben dar
+hallazgo (ficheros de traducción, un certificado público, un getty normal). También lleva
+una partición `appfs` que se monta desde un script de arranque. Junto a la imagen escribe
+`esperado.json`, la lista de lo que la herramienta debe encontrar.
+
+```bash
+python3 scripts/firmware_referencia.py salida/referencia
+firmscope analyze salida/referencia/referencia.img --out salida/analisis
+python3 scripts/medir_deteccion.py salida/analisis/report.json salida/referencia/esperado.json
+```
+
+`medir_deteccion.py` calcula la tasa de detección, la precisión, la severidad correcta y los
+hallazgos no esperados, regla por regla. Resultado actual: 16 de 16 fallos detectados, sin
+hallazgos no esperados y con la severidad correcta en todos. El firmware y las reglas los ha
+diseñado el mismo autor: esto mide que no hay regresiones, no la eficacia sobre firmware real.
+La eficacia real se mide con la revisión manual de las ejecuciones en `docs/evidencias/`.
+`tests/test_referencia.py` lo comprueba en cada `pytest`.
+
 ## Instalación con Docker (Windows, macOS o Linux, sin WSL)
 
 La imagen trae todas las dependencias (binwalk v3 y sus extractores, debugfs, unsquashfs,

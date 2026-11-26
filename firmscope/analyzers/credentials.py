@@ -124,6 +124,11 @@ _CODE_EXT = (".py", ".lua", ".js", ".pl", ".rb", ".php")
 _THIRD_PARTY = ("/usr/lib/python", "/usr/local/lib/python", "/usr/lib/perl", "/usr/share/perl",
                 "/usr/share/doc", "/usr/share/man", "/usr/include", "/usr/lib/node_modules",
                 "/usr/share/lua", "/usr/lib/lua", "/usr/lib/ruby", "/var/lib/dpkg", "/var/log")
+# Ficheros de traducción de interfaces: `Password = Contraseña` es el texto de un botón en otro
+# idioma, no una credencial (250 falsos positivos en los idiomas de PPSSPP de la RG35XX Plus).
+_I18N_DIRS = ("/lang/", "/langs/", "/language/", "/languages/", "/locale/", "/locales/", "/i18n/",
+              "/l10n/", "/translations/", "/translation/")
+_I18N_EXT = (".po", ".pot", ".mo", ".lng", ".qm", ".ts")
 
 _KEYWORDS = r"(?:password|passwd|passphrase|pwd|psk|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key)"
 # clave = valor  /  "clave": "valor"  /  clave valor (wpa_supplicant, configs tipo key value)
@@ -143,6 +148,9 @@ _MAX_PER_FILE = 10
 
 def _is_candidate(path: str) -> bool:
     if path.startswith(_THIRD_PARTY) or "/__pycache__/" in path:
+        return False
+    lower = path.lower()
+    if any(d in lower for d in _I18N_DIRS) or lower.endswith(_I18N_EXT):
         return False
     return path.startswith(tuple(d + "/" for d in _CONFIG_DIRS)) or path.lower().endswith(_CONFIG_EXT)
 
