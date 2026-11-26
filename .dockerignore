@@ -1,0 +1,6 @@
+# Solo entra en la imagen lo que necesita: pyproject.toml, README.md y firmscope/
+*
+!pyproject.toml
+!README.md
+!firmscope/
+**/__pycache__

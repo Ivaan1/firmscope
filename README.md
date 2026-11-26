@@ -47,7 +47,7 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 | M3 · Análisis estático | 8 reglas con su CWE | ✅ |
 | M4 · Análisis OTA | Mecanismo de actualización | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
 | M5 · Triaje con IA | Priorización asistida de hallazgos (opcional) | ⏳ Pendiente |
-| M6 · Informe | JSON + Markdown | ✅ · ⏳ HTML y dashboard |
+| M6 · Informe | JSON, Markdown y HTML con dashboard | ✅ |
 
 **Cambios respecto al planteamiento inicial:**
 - **M4 pasa a ser una regla de M3.** El análisis del mecanismo de actualización es estático,
@@ -97,7 +97,43 @@ Las reglas son heurísticas y estáticas:
 - Los secretos nunca aparecen completos en el informe: se muestran los dos primeros
   caracteres y la longitud, y de las claves privadas solo la cabecera.
 
-## Instalación
+## Instalación con Docker (Windows, macOS o Linux, sin WSL)
+
+La imagen trae todas las dependencias (binwalk v3 y sus extractores, debugfs, unsquashfs,
+Python). Solo hace falta Docker (en Windows, Docker Desktop).
+
+```powershell
+git clone https://github.com/Ivaan1/firmscope.git FirmScope
+cd FirmScope
+docker build -t firmscope .          # unos minutos la primera vez (compila binwalk)
+
+# Analizar (la extracción se borra al terminar; los informes quedan junto a la imagen)
+.\scripts\firmscope.ps1 -Imagen D:\firmware\rg35xx_sd.img -Nombre rg35xx-plus-stock
+
+# Analizar y guardar la evidencia en docs\evidencias\
+.\scripts\firmscope.ps1 -Imagen D:\firmware\rg35xx_sd.img -Nombre rg35xx-plus-stock `
+    -Origen "Volcado de la microSD de fábrica"
+```
+
+Sin el script, el equivalente es:
+
+```bash
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --tmpfs /tmp \
+  -v "<carpeta de la imagen>:/entrada:ro" -v "<carpeta de salida>:/salida" \
+  firmscope analyze /entrada/<imagen> --out /salida
+```
+
+El contenedor aísla el análisis del firmware, que es entrada no confiable:
+- No tiene red.
+- No tiene capacidades de root y se ejecuta como un usuario sin privilegios.
+- Su sistema de ficheros es de solo lectura.
+- La carpeta de la imagen se monta también en solo lectura.
+
+En Windows, Docker Desktop guarda sus datos en un disco virtual que crece. Si C: va justo,
+cambia su ubicación en *Settings → Resources → Advanced → Disk image location*.
+
+## Instalación en Linux o WSL (desarrollo)
 
 Requisitos: Linux o WSL (Ubuntu 24.04 recomendado), Python 3.10 o superior.
 
@@ -147,6 +183,7 @@ Copia la imagen al sistema de ficheros de WSL (`~/firmware/`) antes de analizarl
 `/mnt/c` todo va mucho más lento.
 
 En `--out` quedan:
+- `report.html`: el dashboard (se abre con doble clic, sin servidor).
 - `report.json` y `report.md`: el informe.
 - `extracted/`: lo extraído (una carpeta por partición en los volcados de disco).
 - `metadata-N.json`: inventario de cada rootfs con tipo, permisos, propietario y destino de
