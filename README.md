@@ -115,6 +115,17 @@ docker build -t firmscope .          # unos minutos la primera vez (compila binw
     -Origen "Volcado de la microSD de fábrica"
 ```
 
+- **`docker build`** solo hace falta la primera vez y cuando cambian `firmscope/` o el
+  `Dockerfile` (p. ej. tras un `git pull`). Las siguientes veces tarda segundos, porque
+  reutiliza lo ya compilado.
+- **`scripts\firmscope.ps1`** es el comando de cada análisis. `-Nombre` es una etiqueta
+  corta para la carpeta de resultados; `-Origen` solo cuando la ejecución deba quedar como
+  evidencia; `-Salidas` cambia dónde se guardan los informes (por defecto,
+  `firmscope-salidas\` junto a la imagen); `-Conservar` mantiene la extracción.
+- PowerShell no ejecuta scripts por defecto. Para permitir los locales, una sola vez:
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Solo para la ventana actual:
+  `Set-ExecutionPolicy -Scope Process Bypass`.
+
 Sin el script, el equivalente es:
 
 ```bash
