@@ -11,10 +11,14 @@ entradas y profundidad, porque la imagen es una entrada no confiable. Todos
 los comandos se dan por número de inodo (`ls -p <12>`), así que ningún nombre
 que venga del firmware llega a la línea de comandos de debugfs.
 
-Cuando el rootfs no viene de un ext (squashfs, directorio del usuario...) o
-no hay debugfs, los metadatos salen de lstat sobre lo extraído. Los permisos
-y enlaces son fiables, pero los propietarios no: sin root, el extractor deja
-todos los ficheros a nombre del analista.
+Con squashfs pasa algo parecido: el extractor, sin root, aplica la máscara del
+usuario y deja los ficheros a su nombre, así que un 0666 del firmware aparece
+como 0644 en disco. Para squashfs los metadatos se leen de la imagen con
+`unsquashfs -lln` (solo lista, no extrae nada).
+
+Cuando no se conoce la imagen de origen (directorio del usuario...) o faltan
+debugfs/unsquashfs, los metadatos salen de lstat sobre lo extraído: los enlaces
+son fiables, pero los permisos y propietarios pueden no serlo.
 """
 
 from __future__ import annotations
@@ -31,6 +35,8 @@ from typing import Iterable
 
 SOURCE_DEBUGFS = "debugfs"
 SOURCE_LSTAT = "lstat"
+SOURCE_SQUASHFS = "unsquashfs"
+_IMAGE_SOURCES = (SOURCE_DEBUGFS, SOURCE_SQUASHFS)
 
 DEBUGFS_TIMEOUT = 300
 MAX_ENTRIES = 1_000_000
@@ -41,6 +47,8 @@ _BATCH = 500
 _EXT_ROOT_INODE = 2
 _EXT_MAGIC_OFFSET = 1080
 _EXT_MAGIC = b"\x53\xef"
+_SQUASHFS_MAGIC = b"hsqs"
+UNSQUASHFS_TIMEOUT = 300
 
 _KIND_BY_FMT = {
     stat.S_IFREG: "file",
@@ -112,7 +120,12 @@ class RootfsMetadata:
 
     @property
     def owners_known(self) -> bool:
-        return self.source == SOURCE_DEBUGFS
+        return self.source in _IMAGE_SOURCES
+
+    @property
+    def from_image(self) -> bool:
+        """True si permisos y propietarios se leyeron de la imagen y no del disco."""
+        return self.source in _IMAGE_SOURCES
 
     def get(self, path: str) -> FileMeta | None:
         return self.entries.get(_norm(path))
@@ -224,6 +237,140 @@ def find_ext_source(
         if _image_allowed(image, trusted) and _has_ext_magic(image, offset):
             return ExtSource(image=image, offset=offset, subpath=_norm(rootfs.relative_to(anchor).as_posix()))
     return None
+
+
+@dataclass(frozen=True)
+class SquashfsSource:
+    image: Path
+    offset: int
+    subpath: str = "/"  # ruta del rootfs dentro del squashfs
+
+
+def _has_magic(image: Path, offset: int, magic: bytes) -> bool:
+    try:
+        with image.open("rb") as fh:
+            fh.seek(offset)
+            return fh.read(len(magic)) == magic
+    except OSError:
+        return False
+
+
+def find_squashfs_source(
+    rootfs: str | Path, extraction_root: str | Path, trusted_images: Iterable[str | Path] = ()
+) -> SquashfsSource | None:
+    """Busca el squashfs del que binwalk sacó este rootfs.
+
+    binwalk deja la salida en `<imagen>.extracted/<offset hex>/squashfs-root/`,
+    con la imagen `<imagen>` al lado del directorio `.extracted`.
+    """
+    rootfs = Path(rootfs)
+    extraction_root = Path(extraction_root)
+    trusted = {Path(p).resolve() for p in trusted_images}
+    for anchor in (rootfs, *rootfs.parents):
+        if anchor == extraction_root or not anchor.is_relative_to(extraction_root):
+            break
+        offset_dir = anchor.parent
+        ext_dir = offset_dir.parent
+        if (
+            anchor.name != "squashfs-root"
+            or not ext_dir.name.endswith(".extracted")
+            or not re.fullmatch(r"[0-9A-Fa-f]+", offset_dir.name)
+        ):
+            continue
+        image = ext_dir.with_name(ext_dir.name[: -len(".extracted")])
+        offset = int(offset_dir.name, 16)
+        if _image_allowed(image, trusted) and _has_magic(image, offset, _SQUASHFS_MAGIC):
+            return SquashfsSource(image=image, offset=offset, subpath=_norm(rootfs.relative_to(anchor).as_posix()))
+    return None
+
+
+# --------------------------------------------------------------------------
+# unsquashfs -lln
+# --------------------------------------------------------------------------
+
+class UnsquashfsError(RuntimeError):
+    pass
+
+
+def find_unsquashfs() -> str | None:
+    return os.environ.get("FIRMSCOPE_UNSQUASHFS") or shutil.which("unsquashfs")
+
+
+_KIND_BY_LS = {"-": "file", "d": "dir", "l": "symlink", "c": "char", "b": "block", "p": "fifo", "s": "socket"}
+# drwxr-xr-x 0/0     48 2026-11-28 20:01 squashfs-root/bin   (en dispositivos el tamaño es "4,  64")
+_LLN_RE = re.compile(
+    r"^([-dlcbps][-rwxsStT]{9}) (\d+)/(\d+) +[\d, ]+ \d{4}-\d\d-\d\d \d\d:\d\d (squashfs-root(?:/.*)?)$"
+)
+
+
+def mode_from_ls(perms: str) -> int:
+    """Bits de permiso a partir de "rwsr-xr-x" (9 caracteres, como en ls -l)."""
+    mode = 0
+    for i, (r, w, x) in enumerate((perms[0:3], perms[3:6], perms[6:9])):
+        shift = 6 - 3 * i
+        mode |= (r == "r") << (shift + 2) | (w == "w") << (shift + 1) | (x in "xst") << shift
+    mode |= (perms[2] in "sS") * stat.S_ISUID | (perms[5] in "sS") * stat.S_ISGID | (perms[8] in "tT") * stat.S_ISVTX
+    return mode
+
+
+def parse_lln(output: str, subpath: str = "/") -> tuple[dict[str, FileMeta], int]:
+    """Entradas de `unsquashfs -lln` bajo `subpath`, con rutas relativas a él.
+
+    Devuelve también cuántas líneas no se pudieron interpretar. Un nombre con
+    saltos de línea rompe el formato: esas líneas se cuentan y se descartan.
+    """
+    entries: dict[str, FileMeta] = {}
+    unparsed = 0
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        m = _LLN_RE.match(line)
+        if not m:
+            unparsed += 1
+            continue
+        perms, uid, gid, name = m.groups()
+        kind = _KIND_BY_LS[perms[0]]
+        target = None
+        if kind == "symlink" and " -> " in name:
+            name, target = name.split(" -> ", 1)
+            target = target[:MAX_LINK_TARGET]
+        full = _norm(name[len("squashfs-root"):] or "/")
+        if full == "/" or not _under(full, subpath):
+            continue
+        rel = full if subpath == "/" else full[len(subpath):]
+        entries[rel] = FileMeta(rel, kind, mode_from_ls(perms[1:]), int(uid), int(gid), target)
+        if len(entries) > MAX_ENTRIES:
+            raise UnsquashfsError(f"Más de {MAX_ENTRIES} entradas; se aborta por seguridad.")
+    return entries, unparsed
+
+
+def squashfs_metadata(
+    source: SquashfsSource, exe: str | None = None, timeout: int = UNSQUASHFS_TIMEOUT
+) -> RootfsMetadata:
+    """Lista el squashfs con unsquashfs (sin extraer nada) y lee permisos y propietarios."""
+    exe = exe or find_unsquashfs()
+    if not exe:
+        raise UnsquashfsError("No se encuentra unsquashfs (paquete squashfs-tools).")
+    try:
+        proc = subprocess.run(
+            [exe, "-lln", "-no-xattrs", "-o", str(source.offset), str(source.image)],
+            capture_output=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise UnsquashfsError(f"unsquashfs superó el tiempo límite de {timeout} s") from exc
+    except OSError as exc:
+        raise UnsquashfsError(f"No se pudo ejecutar unsquashfs: {exc}") from exc
+    entries, unparsed = parse_lln(proc.stdout.decode("utf-8", "replace"), source.subpath)
+    if proc.returncode != 0 or not entries:
+        err = proc.stderr.decode("utf-8", "replace").strip()[-300:]
+        raise UnsquashfsError(f"unsquashfs no pudo listar {source.image}: {err}")
+    meta = RootfsMetadata(source=SOURCE_SQUASHFS, entries=entries,
+                          image=f"{source.image} (offset {source.offset:#x})")
+    if unparsed:
+        meta.warnings.append(
+            f"{unparsed} líneas de unsquashfs no se pudieron interpretar (¿nombres con saltos de línea?)."
+        )
+    return meta
 
 
 # --------------------------------------------------------------------------
@@ -442,23 +589,27 @@ def collect_metadata(
     extraction_root: str | Path | None = None,
     trusted_images: Iterable[str | Path] = (),
     timeout: int = DEBUGFS_TIMEOUT,
-    source: ExtSource | None = None,
+    source: ExtSource | SquashfsSource | None = None,
 ) -> RootfsMetadata:
-    """Metadatos del rootfs: de la imagen ext con debugfs si se puede, si no de lstat.
+    """Metadatos del rootfs: de la imagen (debugfs o unsquashfs) si se puede, si no de lstat.
 
-    `source` indica directamente la imagen ext (p. ej. una partición de un volcado
+    `source` indica directamente la imagen (p. ej. una partición de un volcado
     de disco); si no se da, se busca en la estructura de salida de binwalk.
     """
     if source is None and extraction_root:
-        source = find_ext_source(rootfs, extraction_root, trusted_images)
+        source = (find_ext_source(rootfs, extraction_root, trusted_images)
+                  or find_squashfs_source(rootfs, extraction_root, trusted_images))
     if source is None:
         return lstat_metadata(rootfs)
+    tool = "unsquashfs" if isinstance(source, SquashfsSource) else "debugfs"
     try:
+        if isinstance(source, SquashfsSource):
+            return squashfs_metadata(source, timeout=timeout)
         return debugfs_metadata(source, timeout=timeout)
-    except DebugfsError as exc:
+    except (DebugfsError, UnsquashfsError) as exc:
         meta = lstat_metadata(rootfs)
         meta.warnings.append(
-            f"Este rootfs viene de un ext ({source.image}) pero no se pudieron leer sus "
-            f"metadatos con debugfs: {exc}. Los enlaces y permisos del disco no son fiables."
+            f"Este rootfs viene de {source.image} pero no se pudieron leer sus metadatos con "
+            f"{tool}: {exc}. Los permisos y propietarios del disco no son fiables."
         )
         return meta

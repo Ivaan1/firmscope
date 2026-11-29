@@ -1,0 +1,13 @@
+Only in /home/ivan/eval-ciega/rootfs/etc: cloudsync.conf
+Only in /home/ivan/eval-ciega/rootfs/etc: display
+Only in /home/ivan/eval-ciega/rootfs/etc: fleet
+Only in /home/ivan/eval-ciega/rootfs/etc: input-recorder.conf
+Only in /home/ivan/eval-ciega/rootfs/etc: ota
+Only in /home/ivan/eval-ciega/rootfs/etc: pairing
+Only in /home/ivan/eval-ciega/rootfs/etc: provisioning.conf.example
+Files /home/ivan/eval-ciega-base/rootfs-original/etc/pulse/default.pa and /home/ivan/eval-ciega/rootfs/etc/pulse/default.pa differ
+Only in /home/ivan/eval-ciega/rootfs/etc: sessiond.conf
+Only in /home/ivan/eval-ciega/rootfs/etc: update-verification.pem
+Only in /home/ivan/eval-ciega/rootfs/etc: updater
+Only in /home/ivan/eval-ciega/rootfs/var: lib
+Only in /home/ivan/eval-ciega/rootfs/var: log

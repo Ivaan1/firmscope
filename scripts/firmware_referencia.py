@@ -82,7 +82,7 @@ ESPERADO = [
     ("M3-CRED-001", "/etc/passwd", "medium", "cuenta admin con UID 0"),
     ("M3-CRED-002", "/etc/wpa_supplicant.conf", "high", "clave WiFi en claro"),
     ("M3-CRED-002", "/etc/init.d/S90clave", "high", "contraseña de root con chpasswd"),
-    ("M3-SVC-001", "/etc/init.d/S50telnet", "high", "telnetd en el arranque"),
+    ("M3-SVC-001", "/etc/init.d/S50telnet", "critical", "telnet sin autenticación (telnetd -l /bin/sh)"),
     ("M3-SVC-001", "/etc/init.d/S60adb", "high", "adb por TCP"),
     ("M3-SVC-001", "/etc/init.d/S60adb", "high", "adbd en el arranque"),
     ("M3-SVC-002", "/etc/inittab", "medium", "shell sin contraseña en la consola serie"),

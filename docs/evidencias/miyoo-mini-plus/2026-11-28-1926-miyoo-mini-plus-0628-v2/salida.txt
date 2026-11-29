@@ -1,0 +1,10 @@
+$ firmscope analyze /home/ivan/firmware/miyoo354_fw.img --out /home/ivan/firmscope-salidas/2026-11-28-1926-miyoo-mini-plus-0628-v2
+[M1] image: /home/ivan/firmware/miyoo354_fw.img (desconocido)
+     SHA-256 2175b6f54f3805e07ee240da34a74300e41c3529f2168cd2c9c19ce30d179f3c
+[M2] Extrayendo...
+[M2] binwalk 3.1.0
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-28-1926-miyoo-mini-plus-0628-v2/extracted/miyoo354_fw.img.extracted/23B000/squashfs-root (metadatos: disco, 500 entradas)
+[M3] Analizadores registrados: 8
+[M6] 4 hallazgos -> /home/ivan/firmscope-salidas/2026-11-28-1926-miyoo-mini-plus-0628-v2/report.json , /home/ivan/firmscope-salidas/2026-11-28-1926-miyoo-mini-plus-0628-v2/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-28-1926-miyoo-mini-plus-0628-v2/report.html
+[código de salida: 0 · duración: 4s]

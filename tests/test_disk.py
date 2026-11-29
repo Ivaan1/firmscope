@@ -144,7 +144,8 @@ def test_extract_usa_particiones_y_no_binwalk(tmp_path, monkeypatch):
     assert result.partitions[1]["action"] == "extraída"
     (rootfs,) = result.rootfs
     assert Path(rootfs, "etc", "passwd").read_text().startswith("root:")
-    assert result.ext_sources[rootfs] == {"image": str(img.resolve()), "offset": offsets[1], "subpath": "/"}
+    assert result.ext_sources[rootfs] == {"image": str(img.resolve()), "offset": offsets[1], "subpath": "/",
+                                          "fs": "ext"}
     assert all(isinstance(c, str) and "?offset=" in c for c in result.command)
 
 

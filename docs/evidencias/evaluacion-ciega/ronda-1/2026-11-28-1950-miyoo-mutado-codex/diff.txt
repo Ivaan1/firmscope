@@ -1,0 +1,3 @@
+Only in /home/ivan/eval-ciega/rootfs/etc: provisioning.conf.example
+Files /home/ivan/eval-ciega-base/rootfs-original/etc/pulse/default.pa and /home/ivan/eval-ciega/rootfs/etc/pulse/default.pa differ
+Only in /home/ivan/eval-ciega/rootfs/etc: update-verification.pem

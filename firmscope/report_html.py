@@ -106,6 +106,7 @@ tr.detail td { background: var(--hover); }
 #tooltip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 6px 9px;
   border-radius: 6px; font-size: 12px; display: none; z-index: 10; max-width: 320px; }
 footer { color: var(--text-2); font-size: 12px; margin-top: 24px; }
+#ai { margin-top: 16px; } #ai h2 + p, #ai table + h2 { margin-top: 16px; } #ai pre { white-space: pre-wrap; margin: 6px 0 0; }
 @media print { .filters, #tooltip { display: none !important; } body { background: #fff; } .card, .kpi { break-inside: avoid; } }
 @media (forced-colors: active) { .seg, .dot, .badge { forced-color-adjust: none; border: 1px solid CanvasText; } }
 """
@@ -332,6 +333,47 @@ function render() {
   }
 }
 render();
+
+// ---------------------------------------------------------------- M5 · IA (opcional)
+const AI = R.ai;
+if (AI) {
+  const sec = document.getElementById("ai");
+  sec.hidden = false;
+  if (AI.status !== "ok") {
+    sec.append(el("div", { class: "warn" }, `No se pudo ejecutar el triaje con IA: ${AI.error || "error desconocido"}`));
+  } else {
+    const s = AI.sent || {};
+    sec.append(el("p", { class: "sub" }, `Modelo ${AI.provider} (${AI.model}). Se enviaron ${s.findings} hallazgos y ` +
+      `${s.files} de ${s.candidate_files} ficheros candidatos, con los secretos enmascarados. La IA no cambia ` +
+      `severidades ni hallazgos: son sugerencias sin verificar para el analista.`));
+    sec.append(el("h2", {}, `Sugerencias de la revisión semántica (${AI.suggestions.length})`));
+    if (!AI.suggestions.length) sec.append(el("p", { class: "empty" }, "Sin sugerencias."));
+    else {
+      const t = el("table", { class: "small" });
+      t.append(el("thead", {}, el("tr", {}, el("th", {}, "Severidad sugerida"), el("th", {}, "Ruta"),
+        el("th", {}, "Tipo"), el("th", {}, "CWE"), el("th", {}, "Explicación y evidencia"))));
+      const tb = el("tbody");
+      for (const g of AI.suggestions) {
+        tb.append(el("tr", {}, el("td", {}, badge(g.severity)), el("td", { class: "mono path" }, g.path),
+          el("td", {}, g.type), el("td", { class: "mono nowrap" }, g.cwe || "—"),
+          el("td", {}, el("div", {}, g.explanation), el("pre", { class: "mono" }, g.evidence || ""))));
+      }
+      t.append(tb); sec.append(t);
+    }
+    sec.append(el("h2", {}, "Prioridad de los hallazgos según la IA"));
+    const t2 = el("table", { class: "small" });
+    t2.append(el("thead", {}, el("tr", {}, el("th", { class: "num" }, "Prioridad"), el("th", {}, "Hallazgo"),
+      el("th", {}, "¿Falso positivo?"), el("th", {}, "Explicación"))));
+    const tb2 = el("tbody");
+    for (const tr of AI.triage) {
+      const f = findings[tr.finding] || { title: "?", severity: "info" };
+      tb2.append(el("tr", {}, el("td", { class: "num" }, tr.priority),
+        el("td", {}, badge(f.severity), " ", f.title),
+        el("td", {}, tr.possible_false_positive ? `Sí: ${tr.reason}` : "No"), el("td", {}, tr.explanation)));
+    }
+    t2.append(tb2); sec.append(t2);
+  }
+}
 """
 
 _TEMPLATE = """<!DOCTYPE html>
@@ -370,6 +412,9 @@ _TEMPLATE = """<!DOCTYPE html>
       <thead><tr><th>Severidad</th><th>Regla</th><th>CWE</th><th>Hallazgo</th><th>Ruta</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+  </section>
+  <section class="card" id="ai" hidden>
+    <h2>M5 · Triaje con IA (sin verificar)</h2>
   </section>
   <footer>Análisis estático: los hallazgos son heurísticos y deben revisarse. Los secretos se muestran
   enmascarados. Pulsa una fila para ver la evidencia y la recomendación.</footer>

@@ -45,4 +45,4 @@ def test_firmware_de_referencia(tmp_path):
     assert no_detectados == []
     assert m["no_esperados"] == []
     assert m["severidad_correcta"] == m["esperados"]
-    assert m["criticos"] == 1
+    assert m["criticos"] == 2

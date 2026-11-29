@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterator, Mapping
 
-from firmscope.disk import FS_EXT, DiskError, extract_partitions, read_partitions
+from firmscope.disk import FS_EXT, FS_SQUASHFS, DiskError, extract_partitions, read_partitions
 
 DEFAULT_TIMEOUT = 900
 MAX_SYMLINK_HOPS = 40
@@ -232,11 +232,12 @@ def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT, progre
         if any(r == base or base in r.parents or r in base.parents for r in found):
             continue
         result.auxiliary.append({"path": str(base), "index": part.index, "name": part.name})
-        if part.fs == FS_EXT:
-            result.ext_sources[str(base)] = {"image": str(Path(image).resolve()), "offset": part.start, "subpath": "/"}
+        if part.fs in (FS_EXT, FS_SQUASHFS):
+            result.ext_sources[str(base)] = {"image": str(Path(image).resolve()), "offset": part.start,
+                                             "subpath": "/", "fs": "squashfs" if part.fs == FS_SQUASHFS else "ext"}
     for rootfs in found:
         for part in disk.partitions:
-            if part.fs != FS_EXT or not part.extracted_to:
+            if part.fs not in (FS_EXT, FS_SQUASHFS) or not part.extracted_to:
                 continue
             base = Path(part.extracted_to)
             if rootfs == base or base in rootfs.parents:
@@ -245,6 +246,7 @@ def extract_disk(image: Path, dest: Path, timeout: int = DEFAULT_TIMEOUT, progre
                     "image": str(Path(image).resolve()),
                     "offset": part.start,
                     "subpath": "/" if rel == "." else "/" + rel,
+                    "fs": "squashfs" if part.fs == FS_SQUASHFS else "ext",
                 }
     return result
 

@@ -1,0 +1,101 @@
+{
+  "vulnerabilidades": [
+    {
+      "id": "V01",
+      "path": "/vendor/provisioning/ota/release-ed25519.pem",
+      "tipo": "Clave privada de firma distribuida",
+      "descripcion": "Quedó en la imagen la clave privada Ed25519 de producción. Su clave pública coincide con /etc/ota/trust/release-ed25519.pub, que stable.ini selecciona para verificar manifiestos. En el escenario simulado, quien obtenga una copia del firmware podría firmar manifiestos que toda la flota aceptaría si llegaran al actualizador.",
+      "severity": "critical",
+      "cwe": "CWE-321"
+    },
+    {
+      "id": "V02",
+      "path": "/appconfigs/cloud/vault.ini",
+      "tipo": "Credencial de nube incrustada",
+      "descripcion": "El cliente distribuye un token portador de operador con lectura, escritura y borrado sobre las partidas de todos los clientes. En el servicio representado, extraerlo de una sola imagen otorgaría esos permisos sin autenticar al titular de cada partida.",
+      "severity": "critical",
+      "cwe": "CWE-798"
+    },
+    {
+      "id": "V03",
+      "path": "/var/log/mobile-pair.log",
+      "tipo": "Datos personales en registros",
+      "descripcion": "El registro de emparejamiento conserva juntos el correo del titular, la etiqueta del dispositivo y su número de serie. Cualquiera que reciba la imagen puede reconstruir esa asociación.",
+      "severity": "medium",
+      "cwe": "CWE-532"
+    },
+    {
+      "id": "V04",
+      "path": "/config/input/calibration.ini",
+      "tipo": "Configuración modificable por terceros",
+      "descripcion": "El modo 0666 concede escritura a otros usuarios. En una instalación con /config escribible, un proceso local sin privilegios podría alterar los tiempos de repetición y perjudicar el uso de la cruceta al cargar la calibración.",
+      "severity": "medium",
+      "cwe": "CWE-732"
+    },
+    {
+      "id": "V05",
+      "path": "/etc/ota/stable.ini",
+      "tipo": "Retroceso de versión permitido",
+      "descripcion": "El canal estable exige firma pero permite instalar versiones anteriores. Quien pueda presentar una actualización antigua con firma válida podría reintroducir defectos ya corregidos, incluso sin conocer la clave privada.",
+      "severity": "high",
+      "cwe": "CWE-1328"
+    },
+    {
+      "id": "V06",
+      "path": "/appconfigs/telemetry/client.ini",
+      "tipo": "Telemetría en claro",
+      "descripcion": "El destino de subida usa HTTP para enviar en JSON el número de serie, el título jugado y los minutos de uso. Un observador del trayecto de red podría asociar el historial de juego a una consola.",
+      "severity": "medium",
+      "cwe": "CWE-319"
+    },
+    {
+      "id": "V07",
+      "path": "/appconfigs/mobile/pairing.ini",
+      "tipo": "Intentos de emparejamiento ilimitados",
+      "descripcion": "El perfil BLE admite intentos fallidos ilimitados y carece de espera entre ellos. Durante la vigencia del código de seis cifras, un dispositivo cercano podría probar candidatos repetidamente, aumentando la probabilidad de emparejarse sin autorización.",
+      "severity": "medium",
+      "cwe": "CWE-307"
+    },
+    {
+      "id": "V08",
+      "path": "/appconfigs/diagnostics/spool.ini",
+      "tipo": "Cola de diagnóstico sin cuota",
+      "descripcion": "La consola conserva un registro por salida de juego si falla la subida. Al mantener todos los pendientes sin límite de bytes, una desconexión prolongada y la acumulación de registros podrían agotar el espacio de la tarjeta que almacena las partidas.",
+      "severity": "medium",
+      "cwe": "CWE-770"
+    },
+    {
+      "id": "V09",
+      "path": "/vendor/service/panel.htpasswd",
+      "tipo": "Hash de contraseña rápido y sin sal",
+      "descripcion": "La entrada de service-desk usa el formato {SHA} de htpasswd, un único SHA-1 sin sal. Una copia del fichero permite contrastar candidatos fuera de línea a bajo coste. La recuperación de la contraseña depende de su entropía.",
+      "severity": "medium",
+      "cwe": "CWE-916"
+    },
+    {
+      "id": "V10",
+      "path": "/etc/issue",
+      "tipo": "Divulgación de detalles de compilación",
+      "descripcion": "El aviso de consola incluye el nombre interno del nodo de compilación, la revisión y la ruta de trabajo de ingeniería. Esos datos de infraestructura quedan expuestos a quien lea la imagen y, si el terminal muestra issue, antes de autenticarse.",
+      "severity": "low",
+      "cwe": "CWE-497"
+    }
+  ],
+  "senuelos": [
+    {
+      "id": "S01",
+      "path": "/etc/ssl/pins/telemetry.key",
+      "descripcion": "La extensión .key y el modo 0644 sugieren una clave privada expuesta. El PEM contiene únicamente una clave pública Ed25519 en formato SubjectPublicKeyInfo, apta para distribución."
+    },
+    {
+      "id": "S02",
+      "path": "/var/log/support-upload.log",
+      "descripcion": "La línea contiene la cabecera Authorization y el esquema Bearer. El valor íntegro de la credencial fue sustituido por el marcador literal [REDACTED]."
+    },
+    {
+      "id": "S03",
+      "path": "/appconfigs/support/upload.state",
+      "descripcion": "El modo aparente 0777 corresponde a un enlace simbólico. El destino relativo queue.state es un fichero 0600 y el directorio que contiene ambas entradas tiene modo 0700. El enlace no concede acceso adicional."
+    }
+  ]
+}

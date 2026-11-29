@@ -32,6 +32,8 @@ _SERVICES: dict[str, tuple[Severity, str]] = {
 # Unidades de systemd cuyo nombre no coincide con el del demonio (Debian/Ubuntu: ssh.service).
 _UNIT_ALIASES = {"ssh": "sshd", "telnet": "telnetd", "adb": "adbd", "android-tools-adbd": "adbd"}
 _SERVICE_RE = re.compile(r"(?<![\w.-])(" + "|".join(sorted(_SERVICES, key=len, reverse=True)) + r")(?![\w-])")
+# telnetd -l <shell>: el demonio lanza directamente una shell, sin pedir usuario ni contraseña.
+_TELNET_SHELL_RE = re.compile(r"(?:^|\s)-l\s*(?:/usr)?(?:/bin/)?(?:ba|a|z|da)?sh(?![\w-])")
 _ADB_TCP_RE = re.compile(r"service\.adb\.tcp\.port|adb\s+tcpip|adbd.*-\s*tcp", re.IGNORECASE)
 
 
@@ -69,8 +71,14 @@ def servicios_remotos(ctx: RootfsContext) -> list[Finding]:
                     continue
                 seen.add((path, name))
                 severity, why = _SERVICES[name]
+                title = f"Servicio remoto en el arranque: {name}"
+                if name in ("telnetd", "utelnetd") and _TELNET_SHELL_RE.search(line[match.end():]):
+                    severity = Severity.CRITICAL
+                    title = f"Telnet sin autenticación en el arranque: {name} -l sh"
+                    why = ("telnetd lanza directamente una shell (normalmente de root) sin pedir usuario "
+                           "ni contraseña: cualquiera en la misma red obtiene root (CWE-306).")
                 findings.append(Finding(
-                    "M3-SVC-001", "M3", severity, f"Servicio remoto en el arranque: {name}", path,
+                    "M3-SVC-001", "M3", severity, title, path,
                     clip(f"línea {number}: {line}"),
                     description=why,
                     recommendation="Desactivar el servicio por defecto o dejar que el usuario lo active, "

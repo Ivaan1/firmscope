@@ -1,0 +1,20 @@
+$ firmscope analyze /home/ivan/firmware/miyoo-mutado-codex.img --out /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai --ai
+[M1] image: /home/ivan/firmware/miyoo-mutado-codex.img (desconocido)
+     SHA-256 966fb81efae04adcb1440861294ca80400c2ae5df6cd95ad21ff15b266dad0ab
+[M2] Extrayendo...
+[M2] binwalk 3.1.0
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai/extracted/miyoo-mutado-codex.img.extracted/23B000/squashfs-root (metadatos: unsquashfs sobre /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai/extracted/miyoo-mutado-codex.img (offset 0x23b000), 520 entradas)
+[M3] Analizadores registrados: 8
+[M5] Triaje con IA: gemini (gemini-3.8-flash)...
+[M5] Enviados 8 hallazgos y 60 de 99 ficheros candidatos (102,053 caracteres, secretos enmascarados)
+Aviso: M5 falló, el informe se genera sin IA: El proveedor respondió 503: {
+  "error": {
+    "code": 503,
+    "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    "status": "UNAVAILABLE"
+  }
+}
+
+[M6] 8 hallazgos -> /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai/report.json , /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-28-2029-miyoo-mutado-codex-2-ai/report.html
+[código de salida: 0 · duración: 7s]

@@ -1,0 +1,22 @@
+$ firmscope analyze /home/ivan/firmware/rg35xx_sd_post_rixelhk.img --out /home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk
+[M1] image: /home/ivan/firmware/rg35xx_sd_post_rixelhk.img (imagen de disco (GPT))
+     SHA-256 5415b95faab09f88e392169bbff4e7609556266e80e0aebe48726b9e0d8ae2ea
+[M2] Extrayendo...
+[M2] Extrayendo p5 'rootfs' (ext2/3/4, 7,168 MiB)...
+[M2] Extrayendo p6 'appfs' (ext2/3/4, 4,096 MiB)...
+[M2] Extrayendo p7 'UDISK' (ext2/3/4, 1,299 MiB)...
+[M2] Imagen de disco con 7 particiones (sin binwalk):
+     p1 'Roms': vfat, 2,048 MiB -> omitida (vfat: no es un sistema de ficheros Linux)
+     p2 'boot-resource': vfat, 32 MiB -> omitida (vfat: no es un sistema de ficheros Linux)
+     p3 'env': desconocido, 16 MiB -> omitida (desconocido: no es un sistema de ficheros Linux)
+     p4 'boot': android-boot, 64 MiB -> omitida (android-boot: no es un sistema de ficheros Linux)
+     p5 'rootfs': ext2/3/4, 7,168 MiB -> extraída
+     p6 'appfs': ext2/3/4, 4,096 MiB -> extraída
+     p7 'UDISK': ext2/3/4, 1,299 MiB -> extraída
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk/extracted/p5-rootfs (metadatos: debugfs sobre /home/ivan/firmware/rg35xx_sd_post_rixelhk.img (offset 0x89400000), 93354 entradas)
+[M2] partición auxiliar p6 'appfs' en /mnt/vendor (según /etc/fstab o los scripts de arranque), 35005 entradas
+[M2] partición auxiliar p7 'UDISK' en /particion-p7-UDISK (punto de montaje desconocido), 11 entradas
+[M3] Analizadores registrados: 8
+[M6] 231 hallazgos -> /home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk/report.json , /home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk/report.html
+[código de salida: 0 · duración: 533s]

@@ -1,0 +1,316 @@
+{
+  "tool": {
+    "name": "FirmScope",
+    "version": "0.1.0"
+  },
+  "generated_at": "2026-11-28T19:53:51+00:00",
+  "input": {
+    "path": "/home/ivan/firmware/miyoo-mutado-codex-3.img",
+    "kind": "image",
+    "file_type": "desconocido",
+    "size": 16109350,
+    "md5": "0471e1ac32aa3c955edddb9bf798876b",
+    "sha256": "6fe2afb46726d9a02de4ea7a736186ee45f01d1cd1e24b67d13d98b8cfd49018"
+  },
+  "extraction": {
+    "image": "/home/ivan/firmware/miyoo-mutado-codex-3.img",
+    "dest": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted",
+    "command": [
+      "/home/ivan/.cargo/bin/binwalk",
+      "-M",
+      "-e",
+      "-q",
+      "-C",
+      "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted",
+      "-l",
+      "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/binwalk.json",
+      "/home/ivan/firmware/miyoo-mutado-codex-3.img"
+    ],
+    "returncode": 0,
+    "binwalk_version": "3.1.0",
+    "log_path": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/binwalk.json",
+    "stderr_tail": "",
+    "missing_tools": [],
+    "failed_extractions": [],
+    "rootfs": [
+      "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root"
+    ],
+    "method": "binwalk",
+    "partitions": [],
+    "warnings": [],
+    "ext_sources": {},
+    "auxiliary": []
+  },
+  "rootfs": [
+    {
+      "path": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "mount": "/",
+      "metadata_source": "unsquashfs",
+      "metadata_image": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img (offset 0x23b000)",
+      "owners_known": true,
+      "entries": 529,
+      "symlinks": 367,
+      "warnings": []
+    }
+  ],
+  "analyzers": [
+    "M3-CRED-001",
+    "M3-CRED-002",
+    "M3-KEY-001",
+    "M3-OTA-001",
+    "M3-PERM-001",
+    "M3-PERM-002",
+    "M3-SVC-001",
+    "M3-SVC-002"
+  ],
+  "errors": [],
+  "summary": {
+    "critical": 1,
+    "high": 4,
+    "medium": 2,
+    "low": 0,
+    "info": 0,
+    "total": 7
+  },
+  "findings": [
+    {
+      "rule_id": "M3-SVC-001",
+      "module": "M3",
+      "severity": "critical",
+      "title": "Telnet sin autenticación en el arranque: telnetd -l sh",
+      "path": "/etc/init.d/rcS",
+      "evidence": "línea 12: telnetd -l sh",
+      "description": "telnetd lanza directamente una shell (normalmente de root) sin pedir usuario ni contraseña: cualquiera en la misma red obtiene root (CWE-306).",
+      "recommendation": "Desactivar el servicio por defecto o dejar que el usuario lo active, con credenciales propias de cada dispositivo.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-1188, CWE-319"
+    },
+    {
+      "rule_id": "M3-CRED-001",
+      "module": "M3",
+      "severity": "high",
+      "title": "Hash de contraseña en /etc/passwd (legible por todos): root",
+      "path": "/etc/passwd",
+      "evidence": "root:qd******** (13 caracteres):… (hash DES-crypt)",
+      "description": "/etc/passwd es legible por cualquier usuario, así que el hash se puede atacar por fuerza bruta sin conexión.",
+      "recommendation": "Mover los hashes a /etc/shadow (pwconv) con permisos 0600 o 0640.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-258, CWE-916"
+    },
+    {
+      "rule_id": "M3-CRED-002",
+      "module": "M3",
+      "severity": "high",
+      "title": "Secreto en claro (access_token)",
+      "path": "/appconfigs/cloud/vault.ini",
+      "evidence": "línea 7: access_token = ps******** (44 caracteres)",
+      "description": "Hay una credencial escrita en claro en el firmware. Es la misma en todas las unidades y cualquiera que descargue el firmware puede leerla.",
+      "recommendation": "Eliminar la credencial del firmware. Si es necesaria, generarla en el primer arranque y guardarla por dispositivo.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-798"
+    },
+    {
+      "rule_id": "M3-KEY-001",
+      "module": "M3",
+      "severity": "high",
+      "title": "Clave privada embebida (PRIVATE KEY)",
+      "path": "/vendor/provisioning/ota/release-ed25519.pem",
+      "evidence": "-----BEGIN PRIVATE KEY-----",
+      "description": "La clave privada va dentro del firmware, así que es la misma en todas las unidades y cualquiera que descargue el firmware la tiene.",
+      "recommendation": "Eliminar la clave del firmware y generar claves únicas en el primer arranque.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-321"
+    },
+    {
+      "rule_id": "M3-SVC-001",
+      "module": "M3",
+      "severity": "high",
+      "title": "Servicio remoto en el arranque: telnetd",
+      "path": "/etc/profile",
+      "evidence": "línea 21: busybox telnetd&",
+      "description": "Telnet transmite la sesión y las credenciales sin cifrar.",
+      "recommendation": "Desactivar el servicio por defecto o dejar que el usuario lo active, con credenciales propias de cada dispositivo.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-1188, CWE-319"
+    },
+    {
+      "rule_id": "M3-PERM-002",
+      "module": "M3",
+      "severity": "medium",
+      "title": "Fichero escribible por todos",
+      "path": "/config/input/calibration.ini",
+      "evidence": "-rw-rw-rw- uid=0 gid=0",
+      "description": "Cualquier usuario o proceso puede modificarlo.",
+      "recommendation": "Quitar el permiso de escritura para otros (chmod o-w).",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-732"
+    },
+    {
+      "rule_id": "M3-SVC-002",
+      "module": "M3",
+      "severity": "medium",
+      "title": "Shell sin contraseña en la consola (consola por defecto)",
+      "path": "/etc/inittab",
+      "evidence": "línea 2: ::respawn:-/bin/sh",
+      "description": "El arranque abre una shell (normalmente de root) en la consola sin pedir contraseña. Con acceso físico al puerto serie (UART) se obtiene root.",
+      "recommendation": "Lanzar getty/login en la consola en lugar de una shell, o desactivar la consola serie en producción.",
+      "rootfs": "/home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root",
+      "cwe": "CWE-306"
+    }
+  ],
+  "ai": {
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "status": "ok",
+    "error": "",
+    "sent": {
+      "findings": 7,
+      "files": 60,
+      "candidate_files": 95,
+      "chars": 80263,
+      "paths": [
+        "/etc/alsa.conf",
+        "/etc/cards/AACI.conf",
+        "/etc/init.d/K00_Sys",
+        "/etc/ota/stable.ini",
+        "/etc/pcm/center_lfe.conf",
+        "/etc/pulse/client.conf",
+        "/var/log/mobile-pair.log",
+        "/etc/core.sh",
+        "/etc/cards/ATIIXP-MODEM.conf",
+        "/etc/init.d/rcK",
+        "/etc/pcm/default.conf",
+        "/etc/pulse/daemon.conf",
+        "/var/log/support-upload.log",
+        "/etc/fstab",
+        "/etc/cards/ATIIXP-SPDMA.conf",
+        "/etc/init.d/rcS",
+        "/etc/pcm/dmix.conf",
+        "/etc/cards/ATIIXP.conf",
+        "/etc/pcm/dpl.conf",
+        "/etc/group",
+        "/etc/cards/AU8810.conf",
+        "/etc/pcm/dsnoop.conf",
+        "/etc/issue",
+        "/etc/cards/AU8820.conf",
+        "/etc/pcm/front.conf",
+        "/etc/mdev.conf",
+        "/etc/cards/AU8830.conf",
+        "/etc/pcm/hdmi.conf",
+        "/etc/passwd-",
+        "/etc/cards/Audigy.conf",
+        "/etc/pcm/iec958.conf",
+        "/etc/inittab",
+        "/etc/cards/Audigy2.conf",
+        "/etc/pcm/modem.conf",
+        "/etc/passwd",
+        "/etc/cards/Aureon51.conf",
+        "/etc/pcm/rear.conf",
+        "/etc/profile",
+        "/etc/cards/Aureon71.conf",
+        "/etc/pcm/side.conf",
+        "/etc/cards/CA0106.conf",
+        "/etc/pcm/surround21.conf",
+        "/etc/cards/CMI8338-SWIEC.conf",
+        "/etc/pcm/surround40.conf",
+        "/etc/cards/CMI8338.conf",
+        "/etc/pcm/surround41.conf",
+        "/etc/cards/CMI8738-MC6.conf",
+        "/etc/pcm/surround50.conf",
+        "/etc/cards/CMI8738-MC8.conf",
+        "/etc/pcm/surround51.conf",
+        "/etc/cards/CMI8788.conf",
+        "/etc/pcm/surround71.conf",
+        "/etc/cards/CS46xx.conf",
+        "/etc/cards/EMU10K1.conf",
+        "/etc/cards/EMU10K1X.conf",
+        "/etc/cards/ENS1370.conf",
+        "/etc/cards/ENS1371.conf",
+        "/etc/cards/ES1968.conf",
+        "/etc/cards/Echo_Echo3G.conf",
+        "/etc/cards/FM801.conf"
+      ]
+    },
+    "triage": [
+      {
+        "finding": 0,
+        "priority": 1,
+        "explanation": "Inicia un servidor Telnet que invoca /bin/sh directamente sin solicitar autenticación, permitiendo a cualquier atacante en la red obtener acceso raíz inmediato.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 3,
+        "priority": 1,
+        "explanation": "Se incluye en la imagen del firmware la clave privada de firma para actualizaciones OTA (Ed25519). Si esta clave se filtra o extrae, permite a terceros generar y firmar actualizaciones maliciosas que el dispositivo aceptará.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 1,
+        "priority": 2,
+        "explanation": "El hash de la contraseña de root está almacenado en /etc/passwd con algoritmo DES-crypt obsoleto, legible por cualquier proceso o usuario y trivial de descifrar por fuerza bruta.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 2,
+        "priority": 2,
+        "explanation": "Token de autenticación en la nube hardcodeado en la configuración; compromete las credenciales de servicio o backend asociadas.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 4,
+        "priority": 3,
+        "explanation": "Lanza un demonio telnet adicional en segundo plano al cargar el perfil de usuario. Aunque telnetd ya se arrancaba en rcS, ejecutarlo en profile genera procesos redundantes y mantiene la superficie expuesta.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 6,
+        "priority": 3,
+        "explanation": "Configura una consola interactiva /bin/sh permanente en inittab sin solicitar login, lo que otorga acceso root inmediato a quien conecte una interfaz física/serie.",
+        "possible_false_positive": false,
+        "reason": ""
+      },
+      {
+        "finding": 5,
+        "priority": 4,
+        "explanation": "Permisos globales de escritura en el archivo de calibración que podrían permitir manipulación de entradas o denegación de servicio local.",
+        "possible_false_positive": false,
+        "reason": ""
+      }
+    ],
+    "suggestions": [
+      {
+        "path": "/etc/ota/stable.ini",
+        "type": "Permisión de downgrade de firmware",
+        "cwe": "CWE-1351",
+        "severity": "high",
+        "explanation": "La directiva 'allow_downgrade=true' habilita la instalación de versiones anteriores del firmware, lo que permite a un atacante revertir parches de seguridad para explotar vulnerabilidades corregidas.",
+        "evidence": "allow_downgrade=true",
+        "already_flagged": false
+      },
+      {
+        "path": "/etc/profile",
+        "type": "Permisos excesivos en manejador de coredumps",
+        "cwe": "CWE-732",
+        "severity": "high",
+        "explanation": "El script /etc/core.sh es configurado como manejador de volcados de memoria del kernel (ejecutado por root ante un fallo) pero se le asignan permisos 777. Un usuario o proceso local con bajos privilegios puede modificarlo para escalar privilegios a root provocando un fallo.",
+        "evidence": "chmod 777 /etc/core.sh",
+        "already_flagged": true
+      },
+      {
+        "path": "/var/log/mobile-pair.log",
+        "type": "Registro de información personal identificable (PII)",
+        "cwe": "CWE-532",
+        "severity": "low",
+        "explanation": "El fichero de log almacena de forma persistente información sensible y privada del usuario (dirección de correo electrónico), facilitando la enumeración o fuga de datos personales.",
+        "evidence": "owner_email=noa.rio@example.invalid",
+        "already_flagged": false
+      }
+    ],
+    "discarded": 0
+  }
+}

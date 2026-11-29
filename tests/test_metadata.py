@@ -253,3 +253,96 @@ def test_debugfs_real_ext4(tmp_path):
     assert meta.get("/bin/longlink").link_target == long_target
     assert meta.get("/etc/con espacio").kind == "file"
     assert stat.S_IMODE(meta.get("/etc").mode) == 0o755
+
+
+# --- squashfs: unsquashfs -lln ---------------------------------------------------
+
+# Salida real de `unsquashfs -lln` (squashfs-tools 4.6.1), más un dispositivo y una línea rota.
+LLN = """\
+drwxr-xr-x 0/0                      48 2026-11-28 20:01 squashfs-root
+drwxr-xr-x 0/0                      40 2026-11-28 20:01 squashfs-root/bin
+-rwsr-xr-x 0/0                       2 2026-11-28 20:01 squashfs-root/bin/busybox
+lrwxrwxrwx 0/0                       7 2026-11-28 20:01 squashfs-root/bin/sh -> busybox
+-rw-rw-rw- 0/0                       2 2026-11-28 20:01 squashfs-root/etc/a.ini
+-rw-r--r-- 0/0                       0 2026-11-28 20:01 squashfs-root/etc/con espacio -> raro
+crw-r--r-- 0/0                   4, 64 2026-11-28 20:01 squashfs-root/dev/ttyS0
+drwxrwxrwt 0/0                       3 2026-11-28 20:01 squashfs-root/tmp
+basura
+"""
+
+
+def test_mode_from_ls():
+    assert md.mode_from_ls("rwsr-xr-x") == 0o4755
+    assert md.mode_from_ls("rw-rw-rw-") == 0o666
+    assert md.mode_from_ls("rwxrwxrwt") == 0o1777
+    assert md.mode_from_ls("rwxr-Sr--") == 0o2744
+
+
+def test_parse_lln():
+    entries, unparsed = md.parse_lln(LLN)
+    assert unparsed == 1
+    assert "/" not in entries
+    assert entries["/bin/busybox"].setuid and entries["/bin/busybox"].uid == 0
+    assert entries["/bin/sh"].link_target == "busybox"
+    assert entries["/etc/a.ini"].world_writable
+    # Solo en los enlaces se separa " -> ": un fichero puede llamarse así
+    assert entries["/etc/con espacio -> raro"].kind == "file"
+    assert entries["/dev/ttyS0"].kind == "char"
+    assert entries["/tmp"].mode == 0o1777
+
+
+def test_parse_lln_subpath():
+    entries, _ = md.parse_lln(LLN, subpath="/etc")
+    assert set(entries) == {"/a.ini", "/con espacio -> raro"}
+
+
+def _binwalk_layout(tmp_path, data: bytes, offset: int):
+    ext_root = tmp_path / "extracted"
+    image = ext_root / "fw.img"
+    rootfs = ext_root / "fw.img.extracted" / f"{offset:X}" / "squashfs-root"
+    rootfs.mkdir(parents=True)
+    image.write_bytes(b"\0" * offset + data)
+    return ext_root, image, rootfs
+
+
+def test_find_squashfs_source(tmp_path):
+    ext_root, image, rootfs = _binwalk_layout(tmp_path, b"hsqs" + b"\0" * 60, 0x23B000)
+    assert md.find_squashfs_source(rootfs, ext_root) == md.SquashfsSource(image, 0x23B000, "/")
+    # Sin la firma de squashfs en ese offset no se acepta
+    ext2, _, rootfs2 = _binwalk_layout(tmp_path / "b", b"nada", 0x1000)
+    assert md.find_squashfs_source(rootfs2, ext2) is None
+
+
+@pytest.mark.skipif(not shutil.which("mksquashfs") or not shutil.which("unsquashfs"),
+                    reason="necesita squashfs-tools")
+def test_squashfs_metadata_recupera_permisos(tmp_path):
+    src = tmp_path / "src"
+    (src / "etc").mkdir(parents=True)
+    (src / "bin").mkdir()
+    (src / "etc" / "calibracion.ini").write_text("x")
+    os.chmod(src / "etc" / "calibracion.ini", 0o666)
+    (src / "bin" / "busybox").write_bytes(b"\x7fELF")
+    os.chmod(src / "bin" / "busybox", 0o4755)
+    os.symlink("busybox", src / "bin" / "sh")
+    sqfs = tmp_path / "r.sqfs"
+    subprocess.run(["mksquashfs", str(src), str(sqfs), "-all-root", "-noappend", "-quiet"],
+                   check=True, stdout=subprocess.DEVNULL)
+    ext_root, image, rootfs = _binwalk_layout(tmp_path, sqfs.read_bytes(), 0x2000)
+    # Lo extraído en disco ha perdido el 0666 (como hace binwalk con la máscara del usuario)
+    (rootfs / "etc").mkdir()
+    (rootfs / "etc" / "calibracion.ini").write_text("x")
+    os.chmod(rootfs / "etc" / "calibracion.ini", 0o644)
+
+    meta = md.collect_metadata(rootfs, extraction_root=ext_root)
+    assert meta.source == md.SOURCE_SQUASHFS and meta.owners_known and meta.from_image
+    assert meta.get("/etc/calibracion.ini").world_writable
+    assert meta.get("/bin/busybox").setuid and meta.get("/bin/busybox").uid == 0
+    assert meta.get("/bin/sh").link_target == "busybox"
+
+
+def test_squashfs_sin_unsquashfs_vuelve_a_lstat(monkeypatch, tmp_path):
+    ext_root, _, rootfs = _binwalk_layout(tmp_path, b"hsqs" + b"\0" * 60, 0x1000)
+    monkeypatch.setenv("FIRMSCOPE_UNSQUASHFS", str(tmp_path / "no-existe"))
+    meta = md.collect_metadata(rootfs, extraction_root=ext_root)
+    assert meta.source == md.SOURCE_LSTAT
+    assert any("unsquashfs" in w for w in meta.warnings)

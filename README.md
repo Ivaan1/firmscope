@@ -43,10 +43,10 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
 | Módulo | Función | Estado |
 |---|---|---|
 | M1 · Ingesta | Tipo de la entrada, MD5 y SHA-256 | ✅ |
-| M2 · Extracción | Volcados de disco por particiones (debugfs/unsquashfs) y resto con binwalk v3. Localiza el rootfs y lee sus metadatos con debugfs | ✅ |
+| M2 · Extracción | Volcados de disco por particiones (debugfs/unsquashfs) y resto con binwalk v3. Localiza el rootfs y lee sus metadatos de la imagen (debugfs para ext, unsquashfs para squashfs) | ✅ |
 | M3 · Análisis estático | 8 reglas con su CWE | ✅ |
 | M4 · Análisis OTA | Mecanismo de actualización | 🔁 Integrado en M3 como la regla `M3-OTA-001` |
-| M5 · Triaje con IA | Priorización asistida de hallazgos (opcional) | ⏳ Pendiente |
+| M5 · Triaje con IA | Opcional (`--ai`): prioriza y explica los hallazgos y revisa la configuración en busca de fallos semánticos | ✅ |
 | M6 · Informe | JSON, Markdown y HTML con dashboard | ✅ |
 
 **Cambios respecto al planteamiento inicial:**
@@ -64,9 +64,9 @@ completas están en [`docs/evidencias/`](docs/evidencias/).
 
 | Ejecución | Hallazgos | Qué pasó |
 |---|---|---|
-| [15:15](docs/evidencias/2026-11-24-1515-rg35xx-plus-stock/) | 0 | binwalk se quedó sin memoria y salió con código 0. Fallo de la herramienta: se corrigió M2 |
-| [17:15](docs/evidencias/2026-11-24-1715-rg35xx-plus-stock/) | 1.266 | Primera ejecución completa. El 89 % eran falsos positivos de CRED-002 (código de bibliotecas Python) |
-| [17:32](docs/evidencias/2026-11-24-1732-rg35xx-plus-stock/) | 120 | Tras corregir los falsos positivos. Quedan 2 conocidos |
+| [15:15](docs/evidencias/rg35xx-plus/2026-11-24-1515-rg35xx-plus-stock/) | 0 | binwalk se quedó sin memoria y salió con código 0. Fallo de la herramienta: se corrigió M2 |
+| [17:15](docs/evidencias/rg35xx-plus/2026-11-24-1715-rg35xx-plus-stock/) | 1.266 | Primera ejecución completa. El 89 % eran falsos positivos de CRED-002 (código de bibliotecas Python) |
+| [17:32](docs/evidencias/rg35xx-plus/2026-11-24-1732-rg35xx-plus-stock/) | 120 | Tras corregir los falsos positivos. Quedan 2 conocidos |
 
 Hallazgos más relevantes:
 - **Claves de host SSH de fábrica** en `/etc/ssh/`, con `ssh.service` habilitado: todas las
@@ -82,7 +82,7 @@ Hallazgos más relevantes:
 |---|---|---|---|
 | `M3-CRED-001` | Cuentas sin contraseña, hashes débiles (DES, MD5), hashes en `/etc/passwd` y cuentas extra con UID 0 | Crítica / alta / media | CWE-258, CWE-916 |
 | `M3-CRED-002` | Contraseñas, claves WiFi y tokens en claro en scripts y configs (`psk=`, `password=`, `chpasswd`...) | Alta | CWE-798 |
-| `M3-SVC-001` | Servicios remotos lanzados en el arranque (telnetd, adbd, adb por TCP, dropbear/sshd, FTP, SMB, HTTP), también como unidades de systemd habilitadas | Alta / media | CWE-1188, CWE-319 |
+| `M3-SVC-001` | Servicios remotos lanzados en el arranque (telnetd, adbd, adb por TCP, dropbear/sshd, FTP, SMB, HTTP), también como unidades de systemd habilitadas; `telnetd -l sh` (shell sin autenticación) es crítico | Crítica / alta / media | CWE-1188, CWE-319 |
 | `M3-SVC-002` | Shell sin contraseña en la consola serie o local (`inittab`, `getty -n -l /bin/sh`, `--autologin root`) | Media | CWE-306 |
 | `M3-PERM-001` | Binarios setuid/setgid, con más severidad si dan root directo (busybox, shells, intérpretes; GTFOBins) | Alta / media / baja | CWE-250 |
 | `M3-PERM-002` | Ficheros y directorios escribibles por todos fuera de `/tmp`, `/dev`, `/run`...; alta en rutas del sistema y en cualquier script | Alta / media | CWE-732 |
@@ -115,8 +115,47 @@ python3 scripts/medir_deteccion.py salida/analisis/report.json salida/referencia
 hallazgos no esperados, regla por regla. Resultado actual: 16 de 16 fallos detectados, sin
 hallazgos no esperados y con la severidad correcta en todos. El firmware y las reglas los ha
 diseñado el mismo autor: esto mide que no hay regresiones, no la eficacia sobre firmware real.
-La eficacia real se mide con la revisión manual de las ejecuciones en `docs/evidencias/`.
-`tests/test_referencia.py` lo comprueba en cada `pytest`.
+La eficacia real se mide con la revisión manual de las ejecuciones en `docs/evidencias/` y con
+la evaluación ciega. `tests/test_referencia.py` lo comprueba en cada `pytest`.
+
+## Evaluación ciega (fallos sembrados por otra IA)
+
+Para medir la eficacia sin el sesgo del autor, Codex (OpenAI) sembró vulnerabilidades y
+señuelos en una copia del rootfs oficial de la Miyoo Mini Plus, sin ver este repositorio. La
+clave de respuestas se abrió después de analizar. El procedimiento, los prompts y cada ronda
+están en [`docs/evidencias/evaluacion-ciega/`](docs/evidencias/evaluacion-ciega/README.md).
+
+| Ronda | Detección | Señuelos con hallazgo |
+|---|---|---|
+| 2 · solo reglas (ciega) | 2 de 10 (3 de 10 tras corregir los permisos de squashfs) | 1 de 3 |
+| 3 · reglas + IA (ciega, escenario realista) | **5 de 10** (reglas 3, IA 2), las 2 críticas incluidas | **0 de 3** |
+
+Lo que se escapa son sobre todo ficheros de directorios que M5 no revisa (`/appconfigs` y
+`/vendor`, propios de la Miyoo).
+
+## Triaje con IA (M5, opcional)
+
+Con `--ai`, después de las reglas, un modelo de lenguaje:
+- prioriza y explica los hallazgos y marca los posibles falsos positivos, sin cambiar ninguna
+  severidad;
+- revisa hasta 60 ficheros de configuración y registros y sugiere debilidades que las reglas
+  no ven. Las sugerencias van aparte, como "sin verificar".
+
+```bash
+cp .env.example .env          # proveedor (gemini, openai o anthropic), modelo y clave de API
+git check-ignore .env         # comprueba que no se sube
+firmscope analyze imagen.img --out salida --ai
+```
+
+Seguridad:
+- Desactivado por defecto.
+- Los secretos (contraseñas, tokens, hashes, claves privadas) se enmascaran antes de enviar.
+- El contenido del firmware va delimitado como dato no confiable.
+- La respuesta se valida y se descarta lo que no encaja (rutas no enviadas, campos extra).
+- Si el proveedor falla, el informe se genera igual.
+- El informe guarda la lista de ficheros enviados.
+
+En Docker no funciona, porque el contenedor va sin red. Sin dependencias nuevas: usa `urllib`.
 
 ## Instalación con Docker (Windows, macOS o Linux, sin WSL)
 
@@ -260,11 +299,11 @@ El firmware se trata como **entrada no confiable**:
 ## Tests
 
 ```bash
-pytest              # 94 tests
+pytest              # 135 tests
 pytest -k disk      # solo los de volcados de disco
 ```
 
-Los tests no necesitan binwalk ni firmware real:
+Los tests no necesitan binwalk, firmware real ni conexión (el proveedor de IA se simula):
 - Crean rootfs sintéticos en directorios temporales y simulan binwalk.
 - Los de volcados de disco montan una imagen GPT sintética, con una partición FAT, una ext4
   con un rootfs y otra vacía. Esos necesitan `mke2fs` y `debugfs` y se saltan si no están
@@ -280,7 +319,8 @@ firmscope/
   ingest.py         M1 · tipo de la entrada y hashes
   disk.py           M2 · tablas de particiones GPT/MBR y extracción por partición
   extract.py        M2 · binwalk, localización del rootfs y lectura segura de ficheros
-  metadata.py       M2 · permisos, propietarios y enlaces (debugfs para ext)
+  metadata.py       M2 · permisos, propietarios y enlaces (debugfs para ext, unsquashfs para squashfs)
+  ai.py             M5 · triaje con IA (opcional)
   findings.py       Modelo de hallazgo y severidades
   analyzers/        M3 · registro de reglas y las reglas
     __init__.py       RootfsContext, @register y run_analyzers
@@ -291,25 +331,30 @@ firmscope/
     keys.py           M3-KEY-001
     ota.py            M3-OTA-001
   report.py         M6 · informe JSON y Markdown
+  report_html.py    M6 · dashboard HTML
 tests/              pytest
 scripts/
   instalar-dependencias-wsl.sh   binwalk v3 y extractores
   ejecutar-con-evidencias.sh     ejecución + evidencia en docs/evidencias/
-docs/evidencias/    Una carpeta por ejecución real: ficha, salida, informes y capturas
+  firmware_referencia.py         firmware vulnerable de referencia
+  medir_deteccion.py             métricas contra los fallos esperados
+  reempaquetar_squashfs.py       mete un rootfs modificado en una copia de la imagen
+docs/evidencias/    Ejecuciones reales (índice en su README.md): ficha, salida, informes y capturas
+  evaluacion-ciega/   Evaluación con fallos sembrados por Codex
 ```
 
 ## Limitaciones
 
 - Análisis solo estático: no emula el firmware ni observa el tráfico de red.
 - Las reglas son heurísticas: un servicio presente no siempre está activo, y quedan falsos
-  positivos (2 de 120 en la RG35XX Plus).
-- Solo se analizan como rootfs las particiones que contienen un sistema Linux completo.
-  Las particiones auxiliares (p. ej. `appfs` en la RG35XX Plus) se extraen pero aún no se
-  analizan.
+  positivos (7 de 230 en la RG35XX Plus). Ante fallos desconocidos, las reglas solas detectan
+  3 de 10 en la evaluación ciega.
+- M5 solo revisa 60 ficheros de una lista fija de directorios.
+- Las particiones FAT/exFAT no se analizan.
 - Las tablas MBR con particiones extendidas o lógicas no se leen.
-- Probado con un fabricante (Anbernic, firmware de fábrica de la RG35XX Plus).
+- Probado con dos fabricantes: Anbernic RG35XX Plus (volcado de fábrica) y Miyoo Mini Plus (firmware oficial 0628).
 
 ## Configuración (M5)
 
 Copia `.env.example` a `.env` y rellena los valores en tu máquina. `.env` nunca se sube
-al repositorio.
+al repositorio. Solo se usa con `--ai` (ver "Triaje con IA").

@@ -98,10 +98,21 @@ def test_servicios_remotos_en_arranque(rootfs):
     write(rootfs, "/etc/init.d/S70adb", "#!/bin/sh\nsetprop service.adb.tcp.port 5555\nadbd &\n")
     findings = services.servicios_remotos(ctx_for(rootfs))
     by_title = {f.title: f.severity for f in findings}
-    assert by_title["Servicio remoto en el arranque: telnetd"] is Severity.HIGH
+    assert by_title["Telnet sin autenticación en el arranque: telnetd -l sh"] is Severity.CRITICAL
     assert by_title["Servicio remoto en el arranque: dropbear"] is Severity.MEDIUM
     assert by_title["Servicio remoto en el arranque: adbd"] is Severity.HIGH
     assert by_title["adb accesible por red (TCP)"] is Severity.HIGH
+
+
+def test_telnet_con_login_es_alta_y_sin_login_critica(rootfs):
+    # Líneas reales del firmware de Miyoo Mini Plus: rcS con "-l sh" y /etc/profile sin -l
+    write(rootfs, "/etc/init.d/rcS", "#!/bin/sh\ntelnetd -l sh\n")
+    write(rootfs, "/etc/profile", "busybox telnetd&\n")
+    write(rootfs, "/etc/init.d/S50tel", "#!/bin/sh\ntelnetd -l /bin/login\n")
+    found = {(f.path, f.severity) for f in services.servicios_remotos(ctx_for(rootfs))}
+    assert ("/etc/init.d/rcS", Severity.CRITICAL) in found
+    assert ("/etc/profile", Severity.HIGH) in found
+    assert ("/etc/init.d/S50tel", Severity.HIGH) in found
 
 
 def test_servicios_no_confunde_nombres_ni_comentarios(rootfs):

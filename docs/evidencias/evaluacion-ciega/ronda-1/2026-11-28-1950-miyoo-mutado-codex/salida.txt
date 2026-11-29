@@ -1,0 +1,10 @@
+$ firmscope analyze /home/ivan/firmware/miyoo-mutado-codex.img --out /home/ivan/firmscope-salidas/2026-11-28-1950-miyoo-mutado-codex
+[M1] image: /home/ivan/firmware/miyoo-mutado-codex.img (desconocido)
+     SHA-256 4301f02f727685832dc2bdd8455e3317f96371f0a267b82d9e5fdda210632f78
+[M2] Extrayendo...
+[M2] binwalk 3.1.0
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-28-1950-miyoo-mutado-codex/extracted/miyoo-mutado-codex.img.extracted/23B000/squashfs-root (metadatos: disco, 502 entradas)
+[M3] Analizadores registrados: 8
+[M6] 5 hallazgos -> /home/ivan/firmscope-salidas/2026-11-28-1950-miyoo-mutado-codex/report.json , /home/ivan/firmscope-salidas/2026-11-28-1950-miyoo-mutado-codex/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-28-1950-miyoo-mutado-codex/report.html
+[código de salida: 0 · duración: 4s]

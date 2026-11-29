@@ -1,0 +1,13 @@
+$ firmscope analyze /home/ivan/firmware/miyoo-mutado-codex.img --out /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c --ai
+[M1] image: /home/ivan/firmware/miyoo-mutado-codex.img (desconocido)
+     SHA-256 966fb81efae04adcb1440861294ca80400c2ae5df6cd95ad21ff15b266dad0ab
+[M2] Extrayendo...
+[M2] binwalk 3.1.0
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c/extracted/miyoo-mutado-codex.img.extracted/23B000/squashfs-root (metadatos: unsquashfs sobre /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c/extracted/miyoo-mutado-codex.img (offset 0x23b000), 520 entradas)
+[M3] Analizadores registrados: 8
+[M5] Triaje con IA: gemini (gemini-3.8-flash)...
+[M5] Enviados 8 hallazgos y 60 de 99 ficheros candidatos (102,053 caracteres, secretos enmascarados)
+Aviso: M5 falló, el informe se genera sin IA: No se pudo contactar con el proveedor: The read operation timed out
+[M6] 8 hallazgos -> /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c/report.json , /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-28-2035-miyoo-mutado-codex-2-ai-c/report.html
+[código de salida: 0 · duración: 186s]

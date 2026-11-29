@@ -26,6 +26,7 @@ def build_report(
     extraction: dict | None = None,
     analyzers: Iterable[str] = (),
     errors: Iterable[str] = (),
+    ai: dict | None = None,
 ) -> dict:
     ordered = sort_findings(findings)
     counts = Counter(f.severity for f in ordered)
@@ -39,6 +40,7 @@ def build_report(
         "errors": list(errors),
         "summary": {s.value: counts.get(s, 0) for s in Severity} | {"total": len(ordered)},
         "findings": [f.to_dict() for f in ordered],
+        "ai": ai,
     }
 
 
@@ -112,8 +114,8 @@ def render_markdown(report: dict) -> str:
         lines.append(f"- `{r['path']}`")
         if r.get("mount") and r["mount"] != "/":
             lines.append(f"  - Partición auxiliar, analizada como montada en `{r['mount']}`")
-        if r.get("metadata_source") == "debugfs":
-            lines.append(f"  - Metadatos leídos con debugfs de `{r.get('metadata_image')}`")
+        if r.get("metadata_source") in ("debugfs", "unsquashfs"):
+            lines.append(f"  - Metadatos leídos con {r['metadata_source']} de `{r.get('metadata_image')}`")
         elif r.get("metadata_source"):
             lines.append("  - Metadatos leídos del disco; propietarios desconocidos")
         if "entries" in r:
@@ -156,7 +158,37 @@ def render_markdown(report: dict) -> str:
             lines += ["", "**Evidencia:**", "", _fence(f["evidence"])]
             if f.get("recommendation"):
                 lines += ["", f"**Recomendación:** {f['recommendation']}"]
+    lines += _ai_markdown(report.get("ai"), findings)
     return "\n".join(lines) + "\n"
+
+
+def _ai_markdown(ai: dict | None, findings: list[dict]) -> list[str]:
+    if not ai:
+        return []
+    lines = ["", "## M5 · Triaje con IA (sin verificar)", ""]
+    if ai.get("status") != "ok":
+        return lines + [f"_No se pudo ejecutar: {_cell(ai.get('error', ''))}_"]
+    sent = ai["sent"]
+    lines += [
+        f"Modelo: {_cell(ai['provider'])} ({_cell(ai['model'])}). Se enviaron {sent['findings']} hallazgos y "
+        f"{sent['files']} de {sent['candidate_files']} ficheros candidatos, con los secretos enmascarados. "
+        "La IA no cambia severidades ni hallazgos: esto es una ayuda para el analista, no una evidencia.",
+        "", "### Sugerencias de la revisión semántica", "",
+    ]
+    if ai["suggestions"]:
+        lines += ["| Severidad sugerida | Ruta | Tipo | CWE | Explicación | Evidencia |", "|---|---|---|---|---|---|"]
+        for s in ai["suggestions"]:
+            lines.append(f"| {s['severity']} | `{_cell(s['path'])}` | {_cell(s['type'])} | {_cell(s['cwe'])} "
+                         f"| {_cell(s['explanation'])} | {_cell(s['evidence'])} |")
+    else:
+        lines.append("_Sin sugerencias._")
+    lines += ["", "### Prioridad de los hallazgos", "", "| Prioridad | # | Hallazgo | ¿Falso positivo? | Explicación |",
+              "|---|---|---|---|---|"]
+    for t in ai["triage"]:
+        f = findings[t["finding"]] if t["finding"] < len(findings) else {"title": "?"}
+        fp = f"sí: {_cell(t['reason'])}" if t["possible_false_positive"] else "no"
+        lines.append(f"| {t['priority']} | {t['finding'] + 1} | {_cell(f['title'])} | {fp} | {_cell(t['explanation'])} |")
+    return lines
 
 
 def write_metadata(meta: RootfsMetadata, path: str | Path) -> Path:

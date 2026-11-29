@@ -7,11 +7,12 @@ from pathlib import Path
 import typer
 
 from firmscope import __version__
-from firmscope import analyzers
+from firmscope import ai, analyzers
+from firmscope.findings import sort_findings
 from firmscope.extract import DEFAULT_TIMEOUT, BinwalkError, extract, locate_rootfs
 from firmscope.ingest import KIND_IMAGE, IngestError, ingest
 from firmscope.disk import mount_points
-from firmscope.metadata import SOURCE_DEBUGFS, ExtSource, collect_metadata
+from firmscope.metadata import ExtSource, SquashfsSource, collect_metadata
 from firmscope.report import build_report, write_json, write_markdown, write_metadata
 from firmscope.report_html import write_html
 
@@ -35,12 +36,13 @@ def main(
     """FirmScope: análisis de seguridad de firmware de consolas portátiles clon."""
 
 
-def _ext_source(extraction: dict | None, rootfs: Path) -> ExtSource | None:
-    """Imagen ext de la que sale el rootfs, si la extracción la conoce (imágenes de disco)."""
+def _ext_source(extraction: dict | None, rootfs: Path) -> ExtSource | SquashfsSource | None:
+    """Imagen (ext o squashfs) de la que sale el rootfs, si la extracción la conoce (imágenes de disco)."""
     src = (extraction or {}).get("ext_sources", {}).get(str(rootfs))
     if not src:
         return None
-    return ExtSource(image=Path(src["image"]), offset=src["offset"], subpath=src["subpath"])
+    cls = SquashfsSource if src.get("fs") == "squashfs" else ExtSource
+    return cls(image=Path(src["image"]), offset=src["offset"], subpath=src["subpath"])
 
 
 def _auxiliary_contexts(extraction: dict, main: analyzers.RootfsContext, out: Path, start: int) -> list:
@@ -69,6 +71,26 @@ def _auxiliary_contexts(extraction: dict, main: analyzers.RootfsContext, out: Pa
     return contexts
 
 
+def _run_ai(contexts: list, findings: list) -> dict:
+    try:
+        cfg = ai.load_config()
+    except ai.AIError as exc:
+        typer.secho(f"Aviso: M5 no se ejecuta: {exc}", fg=typer.colors.YELLOW, err=True)
+        return {"status": "error", "error": str(exc), "triage": [], "suggestions": []}
+    typer.echo(f"[M5] Triaje con IA: {cfg.describe()}...")
+    result = ai.run_ai(cfg, contexts, findings)
+    sent = result["sent"]
+    typer.echo(f"[M5] Enviados {sent['findings']} hallazgos y {sent['files']} de {sent['candidate_files']} "
+               f"ficheros candidatos ({sent['chars']:,} caracteres, secretos enmascarados)")
+    if result["status"] == "ok":
+        typer.echo(f"[M5] {len(result['triage'])} hallazgos priorizados, {len(result['suggestions'])} sugerencias "
+                   f"sin verificar, {result['discarded']} respuestas descartadas por no cumplir el esquema")
+    else:
+        typer.secho(f"Aviso: M5 falló, el informe se genera sin IA: {result['error']}",
+                    fg=typer.colors.YELLOW, err=True)
+    return result
+
+
 @app.command()
 def analyze(
     entrada: Path = typer.Argument(..., exists=True, help="Imagen de firmware o directorio con el rootfs ya extraído."),
@@ -78,6 +100,11 @@ def analyze(
         None, "--extract-dir",
         help="Dónde extraer (por defecto <out>/extracted). En Docker conviene un volumen "
              "propio: escribir miles de ficheros en una carpeta de Windows montada es muy lento.",
+    ),
+    use_ai: bool = typer.Option(
+        False, "--ai",
+        help="M5: triaje y revisión semántica con IA. Envía al proveedor configurado en .env "
+             "fragmentos de configuración con los secretos enmascarados. Desactivado por defecto.",
     ),
 ) -> None:
     """Ingesta, extracción, análisis estático e informe."""
@@ -136,7 +163,7 @@ def analyze(
             trusted_images=[info.path] if info.kind == KIND_IMAGE else (),
             source=_ext_source(extraction, r),
         )
-        origin = f"debugfs sobre {meta.image}" if meta.source == SOURCE_DEBUGFS else "disco"
+        origin = f"{meta.source} sobre {meta.image}" if meta.from_image else "disco"
         typer.echo(f"[M2] rootfs: {r} (metadatos: {origin}, {len(meta.entries)} entradas)")
         for warning in meta.warnings:
             typer.secho(f"Aviso: {warning}", fg=typer.colors.YELLOW, err=True)
@@ -148,6 +175,11 @@ def analyze(
 
     typer.echo(f"[M3] Analizadores registrados: {len(analyzers.REGISTRY)}")
     findings, errors = analyzers.run_analyzers(contexts)
+    findings = sort_findings(findings)
+
+    ai_result = None
+    if use_ai:
+        ai_result = _run_ai(contexts, findings)
 
     report = build_report(
         ingest=info.to_dict(),
@@ -156,6 +188,7 @@ def analyze(
         extraction=extraction,
         analyzers=list(analyzers.REGISTRY),
         errors=errors,
+        ai=ai_result,
     )
     json_path = write_json(report, out / "report.json")
     md_path = write_markdown(report, out / "report.md")

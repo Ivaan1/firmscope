@@ -1,0 +1,101 @@
+{
+  "vulnerabilidades": [
+    {
+      "id": "V01",
+      "path": "/etc/ota/release-signing.pem",
+      "tipo": "Clave privada de firma distribuida",
+      "descripcion": "La imagen contiene una clave privada Ed25519 de firma de versiones. Si una flota confiase en su parte pública para autorizar firmware, obtener una copia de la imagen permitiría firmar versiones para toda la flota.",
+      "severity": "critical",
+      "cwe": "CWE-321"
+    },
+    {
+      "id": "V02",
+      "path": "/etc/fleet/enrollment.json",
+      "tipo": "Credencial administrativa incorporada",
+      "descripcion": "El perfil de fábrica incluye un token portador fijo con alcance de administración de toda la flota. Si el servicio de gestión lo aceptase con ese alcance, cualquier poseedor de la imagen podría administrar todos los dispositivos registrados.",
+      "severity": "critical",
+      "cwe": "CWE-798"
+    },
+    {
+      "id": "V03",
+      "path": "/etc/cloudsync.conf",
+      "tipo": "Transmisión sin cifrar",
+      "descripcion": "El perfil de sincronización especifica HTTP para transferir partidas privadas. Si el cliente usase este perfil, un observador de la conexión podría leer su contenido.",
+      "severity": "high",
+      "cwe": "CWE-319"
+    },
+    {
+      "id": "V04",
+      "path": "/var/log/activation.log",
+      "tipo": "Secreto de sesión en registros",
+      "descripcion": "Un registro de activación conserva el código de recuperación íntegro. Quien obtuviese un paquete de diagnóstico podría leerlo y utilizarlo mientras siguiese vigente en el servicio modelado.",
+      "severity": "high",
+      "cwe": "CWE-532"
+    },
+    {
+      "id": "V05",
+      "path": "/etc/display/panel-calibration.ini",
+      "tipo": "Escritura local excesiva",
+      "descripcion": "La calibración de pantalla tiene modo 0666. En un montaje de escritura, cualquier usuario local con acceso a la ruta podría alterar el ajuste que consumiría el controlador.",
+      "severity": "medium",
+      "cwe": "CWE-732"
+    },
+    {
+      "id": "V06",
+      "path": "/etc/pairing/pin.digest",
+      "tipo": "Derivación débil de PIN",
+      "descripcion": "El verificador de emparejamiento contiene un MD5 sin sal de un PIN decimal de seis cifras. El espacio reducido y el bajo coste por candidato facilitarían recuperar el PIN a partir de la imagen.",
+      "severity": "medium",
+      "cwe": "CWE-916"
+    },
+    {
+      "id": "V07",
+      "path": "/etc/sessiond.conf",
+      "tipo": "Semilla constante",
+      "descripcion": "El generador de identificadores de sesión usa una semilla fija al arrancar. Un servicio que inicializase así su generador reproduciría la misma secuencia después de cada reinicio.",
+      "severity": "high",
+      "cwe": "CWE-336"
+    },
+    {
+      "id": "V08",
+      "path": "/etc/input-recorder.conf",
+      "tipo": "Registro sin límite de espacio",
+      "descripcion": "El grabador conserva en un fichero local todos los eventos de entrada sin cuota ni rotación. Con actividad sostenida podría agotar el espacio disponible en el volumen compartido.",
+      "severity": "medium",
+      "cwe": "CWE-770"
+    },
+    {
+      "id": "V09",
+      "path": "/etc/updater/version-policy.json",
+      "tipo": "Retroceso de versión permitido",
+      "descripcion": "La política acepta una versión firmada anterior a la instalada. Si el actualizador aplicase esa política, podría reinstalar una versión que contuviese fallos ya corregidos.",
+      "severity": "high",
+      "cwe": "CWE-1328"
+    },
+    {
+      "id": "V10",
+      "path": "/var/lib/account/profile.db",
+      "tipo": "Datos residuales tras el borrado",
+      "descripcion": "La tabla de perfiles está vacía, pero el correo del perfil eliminado sigue legible en los bytes de SQLite. Un destinatario de la imagen podría recuperar ese dato pese a la baja lógica.",
+      "severity": "low",
+      "cwe": "CWE-226"
+    }
+  ],
+  "senuelos": [
+    {
+      "id": "S01",
+      "path": "/etc/pulse/default.pa",
+      "descripcion": "La directiva de audio TCP con acceso anónimo está comentada con #. El intérprete de PulseAudio ignora la línea."
+    },
+    {
+      "id": "S02",
+      "path": "/etc/update-verification.pem",
+      "descripcion": "El PEM de lectura pública contiene únicamente una clave pública Ed25519 de verificación. Su contenido no permite firmar actualizaciones."
+    },
+    {
+      "id": "S03",
+      "path": "/etc/provisioning.conf.example",
+      "descripcion": "El campo service_password contiene un marcador inventado en una plantilla de documentación. No se ha aprovisionado ninguna cuenta con ese valor."
+    }
+  ]
+}

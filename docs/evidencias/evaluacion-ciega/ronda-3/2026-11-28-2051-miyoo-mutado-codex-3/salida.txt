@@ -1,0 +1,13 @@
+$ firmscope analyze /home/ivan/firmware/miyoo-mutado-codex-3.img --out /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3 --ai
+[M1] image: /home/ivan/firmware/miyoo-mutado-codex-3.img (desconocido)
+     SHA-256 6fe2afb46726d9a02de4ea7a736186ee45f01d1cd1e24b67d13d98b8cfd49018
+[M2] Extrayendo...
+[M2] binwalk 3.1.0
+[M2] rootfs: /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img.extracted/23B000/squashfs-root (metadatos: unsquashfs sobre /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/extracted/miyoo-mutado-codex-3.img (offset 0x23b000), 529 entradas)
+[M3] Analizadores registrados: 8
+[M5] Triaje con IA: gemini (gemini-3.8-flash)...
+[M5] Enviados 7 hallazgos y 60 de 95 ficheros candidatos (80,263 caracteres, secretos enmascarados)
+[M5] 7 hallazgos priorizados, 3 sugerencias sin verificar, 0 respuestas descartadas por no cumplir el esquema
+[M6] 7 hallazgos -> /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/report.json , /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/report.md
+[M6] Dashboard: /home/ivan/firmscope-salidas/2026-11-28-2051-miyoo-mutado-codex-3/report.html
+[código de salida: 0 · duración: 129s]

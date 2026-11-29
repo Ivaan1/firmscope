@@ -71,3 +71,29 @@ def test_extract_dir_separa_la_extraccion_de_los_informes(tmp_path, monkeypatch)
     assert result.exit_code == 2, result.output  # sin rootfs, pero el informe se genera
     assert seen["dest"] == ext
     assert (out / "report.html").exists() and not (out / "extracted").exists()
+
+
+def test_ai_sin_configurar_no_rompe_el_analisis(rootfs, tmp_path, monkeypatch):
+    for var in ("FIRMSCOPE_AI_PROVIDER", "FIRMSCOPE_AI_MODEL", "FIRMSCOPE_AI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(tmp_path)  # sin .env
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["analyze", str(rootfs), "--out", str(out), "--ai"])
+    assert result.exit_code == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["ai"]["status"] == "error"
+
+
+def test_ai_con_proveedor_simulado(rootfs, tmp_path, monkeypatch):
+    from firmscope import ai
+    monkeypatch.setenv("FIRMSCOPE_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("FIRMSCOPE_AI_MODEL", "m")
+    monkeypatch.setenv("FIRMSCOPE_AI_API_KEY", "k")
+    reply = {"candidates": [{"content": {"parts": [{"text": '{"triaje": [], "sugerencias": []}'}]}}]}
+    monkeypatch.setattr(ai, "http_post", lambda *a: reply)
+    monkeypatch.setattr(ai.run_ai, "__defaults__", (lambda *a: reply,))
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["analyze", str(rootfs), "--out", str(out), "--ai"])
+    assert result.exit_code == 0, result.output
+    assert "[M5]" in result.output
+    assert json.loads((out / "report.json").read_text(encoding="utf-8"))["ai"]["status"] == "ok"
