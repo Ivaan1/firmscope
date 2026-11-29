@@ -303,7 +303,7 @@ Hay una credencial escrita en claro en el firmware. Es la misma en todas las uni
 **Evidencia:**
 
 ```text
-línea 15: psk = ds****** (8 caracteres)
+línea 15: psk = ******** (oculto en la versión pública)
 ```
 
 **Recomendación:** Eliminar la credencial del firmware. Si es necesaria, generarla en el primer arranque y guardarla por dispositivo.

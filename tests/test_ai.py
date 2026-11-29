@@ -213,9 +213,9 @@ def test_no_enmascara_dos_veces():
 
 
 def test_correos_enmascarados():
-    text = ai.redact("owner_email=noa.rio@example.invalid\ncontacto: soporte@miyoo.com\n")
+    text = ai.redact("owner_email=noa.rio@example.invalid\ncontacto: soporte@example.com\n")
     assert "noa.rio" not in text and "soporte@" not in text
-    assert "n***@example.invalid" in text and "s***@miyoo.com" in text
+    assert "n***@example.invalid" in text and "s***@example.com" in text
 
 
 @pytest.mark.parametrize("answer", [

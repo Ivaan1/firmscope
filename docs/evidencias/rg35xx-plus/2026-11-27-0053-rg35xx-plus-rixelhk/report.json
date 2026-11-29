@@ -198,7 +198,7 @@
       "severity": "high",
       "title": "Secreto en claro (psk)",
       "path": "/etc/NetworkManager/system-connections/***.nmconnection",
-      "evidence": "línea 15: psk = ds****** (8 caracteres)",
+      "evidence": "línea 15: psk = ******** (oculto en la versión pública)",
       "description": "Hay una credencial escrita en claro en el firmware. Es la misma en todas las unidades y cualquiera que descargue el firmware puede leerla.",
       "recommendation": "Eliminar la credencial del firmware. Si es necesaria, generarla en el primer arranque y guardarla por dispositivo.",
       "rootfs": "/home/ivan/firmscope-salidas/2026-11-27-0053-rg35xx-plus-rixelhk/extracted/p5-rootfs",

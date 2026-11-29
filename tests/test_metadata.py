@@ -232,6 +232,7 @@ def test_debugfs_real_ext4(tmp_path):
     (src / "bin" / "busybox").write_bytes(b"\x7fELF")
     os.chmod(src / "bin" / "busybox", 0o4755)
     os.chmod(src / "tmp", 0o1777)
+    os.chmod(src / "etc", 0o755)  # independiente de la umask de quien ejecuta los tests
     os.symlink("busybox", src / "bin" / "sh")
     long_target = "/" + "a" * 100 + "/target"
     os.symlink(long_target, src / "bin" / "longlink")

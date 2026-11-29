@@ -1,26 +1,79 @@
 # FirmScope
 
-FirmScope analiza la seguridad del firmware de consolas portátiles clon (Anbernic
-RG35XX, Miyoo Mini Plus). Recibe una imagen de firmware (un fichero de actualización o el
-volcado completo de la microSD), extrae el sistema Linux que lleva dentro, le pasa una
-batería de reglas de análisis estático y genera un informe en el que cada hallazgo queda
-trazado: regla, CWE, severidad, ruta dentro del firmware y evidencia.
+[![tests](https://github.com/Ivaan1/firmscope/actions/workflows/tests.yml/badge.svg)](https://github.com/Ivaan1/firmscope/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 
-No ejecuta nada del firmware: todo el análisis es estático y en solo lectura.
+**Análisis de seguridad del firmware de consolas portátiles clon** (Anbernic, Miyoo…).
+FirmScope recibe una imagen de firmware o el volcado completo de una microSD, extrae el
+sistema Linux que lleva dentro **sin ejecutar nada de él**, le pasa 8 reglas de análisis
+estático asociadas a debilidades CWE y, si se le pide, un triaje con IA. El resultado es un
+informe en JSON, Markdown y un dashboard HTML, con cada hallazgo trazado: regla, CWE,
+severidad, ruta dentro del firmware y evidencia.
 
-Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
+> **In English.** FirmScope is a static security analyzer for the firmware of cheap handheld
+> game consoles. It extracts the embedded Linux root filesystem from a firmware image or a
+> raw microSD dump without executing anything, runs 8 CWE-mapped rules (hard-coded
+> credentials, exposed services, unsafe permissions, embedded private keys, insecure
+> updates) and can optionally ask an LLM to triage the findings. Validated on a real 16 GB
+> factory dump and in a blind evaluation where another AI seeded the vulnerabilities.
+> Documentation is in Spanish.
+
+## Lo más destacado
+
+- **Probado sobre hardware real.** Sobre un volcado de 16 GB de la microSD de fábrica de una
+  Anbernic RG35XX Plus da 230 hallazgos, con un **97 % de precisión** revisados a mano: claves
+  privadas SSH de fábrica dentro de la imagen, un actualizador que instala paquetes sin
+  verificar firma y ficheros de root escribibles por cualquiera.
+- **Un fallo crítico en un firmware oficial.** En el firmware 0628 de la Miyoo Mini Plus el
+  arranque lanza `telnetd -l sh`: una shell de root sin contraseña para cualquiera en la
+  misma red WiFi.
+- **Evaluación ciega.** Otra IA (Codex), sin ver el código, sembró vulnerabilidades y
+  señuelos en un firmware real. FirmScope detectó **5 de 10** (las 2 críticas incluidas) y
+  **0 de 3 señuelos** dieron falso positivo. La prueba destapó además un fallo de la propia
+  herramienta, ya corregido. [Detalles](docs/evidencias/evaluacion-ciega/README.md)
+- **IA con salvaguardas.** El triaje con IA es opcional: enmascara secretos antes de enviar
+  nada, trata el contenido del firmware como dato no confiable (prompt injection), valida la
+  respuesta y nunca cambia una severidad.
+- **141 tests**, dashboard HTML autocontenido con CSP, imagen Docker sin red ni privilegios y
+  una carpeta de [evidencias](docs/evidencias/README.md) con cada ejecución real.
+
+![Dashboard de FirmScope sobre el volcado de la RG35XX Plus](docs/img/dashboard.png)
+
+## Uso rápido
+
+```bash
+# Linux o WSL (Ubuntu 24.04)
+bash scripts/instalar-dependencias-wsl.sh        # binwalk v3, e2fsprogs, squashfs-tools
+python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"
+
+firmscope analyze firmware.img --out salida/      # informe en salida/report.html
+firmscope analyze firmware.img --out salida/ --ai # con triaje de IA (ver «Triaje con IA»)
+```
+
+Sin instalar nada más que Docker: ver [Instalación con Docker](#instalación-con-docker-windows-macos-o-linux-sin-wsl).
+
+> **Aviso.** Proyecto académico (asignatura *Proyectos de Ciberseguridad*, U-TAD, curso
+> 2026/27). Solo se han analizado un volcado de un dispositivo propio y firmware oficial
+> descargado de la web del fabricante, en un entorno controlado. El repositorio no contiene
+> ninguna imagen de firmware. Los hallazgos son resultados de análisis estático sobre la
+> imagen y no se han verificado en el dispositivo: indican configuraciones de riesgo, no
+> vulnerabilidades explotables confirmadas. Usa la herramienta solo con firmware que tengas
+> derecho a analizar. Ver [Aviso legal y divulgación](#aviso-legal-y-divulgación).
 
 ## Cómo funciona
 
 ```
- imagen / rootfs ──► M1 Ingesta ──► M2 Extracción ──► M3 Reglas ──► M6 Informe
-                     tipo, hashes   │                 8 reglas      JSON + Markdown
+ imagen / rootfs ──► M1 Ingesta ──► M2 Extracción ──► M3 Reglas ──► [M5 IA] ──► M6 Informe
+                     tipo, hashes   │                 8 reglas      opcional    JSON, Markdown,
+                                    │                                           dashboard HTML
                                     ├─ volcado de disco (GPT/MBR):
                                     │    tabla de particiones → particiones Linux
                                     │    con debugfs (ext) / unsquashfs (squashfs)
                                     ├─ otro firmware: binwalk v3
                                     └─ metadatos reales (permisos, setuid, dueños,
-                                       enlaces) leídos con debugfs
+                                       enlaces) leídos de la imagen con debugfs
+                                       o unsquashfs
 ```
 
 1. **M1 · Ingesta.** Identifica la entrada por sus firmas (GPT, ext4, squashfs, uImage…)
@@ -32,11 +85,13 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
      carga en memoria.
    - Si no lo es, usa **binwalk v3**.
    - Después localiza el rootfs y lee sus **metadatos reales** (permisos, setuid,
-     propietarios y destino de los enlaces) con `debugfs`, porque las herramientas de
-     extracción los pierden.
+     propietarios y destino de los enlaces) de la propia imagen, con `debugfs` (ext) o
+     `unsquashfs` (squashfs), porque las herramientas de extracción los pierden.
 3. **M3 · Análisis estático.** Ocho reglas registradas sobre el rootfs (ver abajo).
-4. **M6 · Informe.** `report.json` (para máquinas) y `report.md` (para personas),
-   ordenados por severidad.
+4. **M5 · Triaje con IA (opcional).** Prioriza y explica los hallazgos y busca fallos que las
+   reglas no ven (ver abajo).
+5. **M6 · Informe.** `report.json` (para máquinas), `report.md` (para personas) y
+   `report.html` (dashboard), ordenados por severidad.
 
 ## Estado
 
@@ -57,24 +112,27 @@ Proyecto de la asignatura *Proyectos de Ciberseguridad* (U-TAD, curso 2026/27).
   memoria: con el volcado de 16 GB de la RG35XX Plus se quedó sin RAM y aun así terminó con
   código 0, así que el primer informe salió vacío.
 
-## Resultados sobre la RG35XX Plus (firmware de fábrica)
+## Resultados sobre la RG35XX Plus (volcado de fábrica)
 
-Volcado de la microSD de fábrica (15,6 GB, GPT con 7 particiones). Las evidencias
-completas están en [`docs/evidencias/`](docs/evidencias/).
+Volcado de la microSD de fábrica de una consola propia (15,6 GB, GPT con 7 particiones). La
+evolución completa, con cada ejecución, está en el [índice de evidencias](docs/evidencias/README.md).
 
 | Ejecución | Hallazgos | Qué pasó |
 |---|---|---|
-| [15:15](docs/evidencias/rg35xx-plus/2026-11-24-1515-rg35xx-plus-stock/) | 0 | binwalk se quedó sin memoria y salió con código 0. Fallo de la herramienta: se corrigió M2 |
-| [17:15](docs/evidencias/rg35xx-plus/2026-11-24-1715-rg35xx-plus-stock/) | 1.266 | Primera ejecución completa. El 89 % eran falsos positivos de CRED-002 (código de bibliotecas Python) |
-| [17:32](docs/evidencias/rg35xx-plus/2026-11-24-1732-rg35xx-plus-stock/) | 120 | Tras corregir los falsos positivos. Quedan 2 conocidos |
+| [24/11 15:15](docs/evidencias/rg35xx-plus/2026-11-24-1515-rg35xx-plus-stock/) | 0 | binwalk se quedó sin memoria y salió con código 0: se cambió la extracción a particiones |
+| [24/11 17:15](docs/evidencias/rg35xx-plus/2026-11-24-1715-rg35xx-plus-stock/) | 1.266 | Primera ejecución completa: el 89 % eran falsos positivos (código de bibliotecas Python) |
+| [26/11 21:35](docs/evidencias/rg35xx-plus/2026-11-26-2135-rg35xx-plus-stock/) | 475 | Con las particiones auxiliares: 250 falsos positivos en ficheros de traducción |
+| [27/11 00:44](docs/evidencias/rg35xx-plus/2026-11-27-0044-rg35xx-plus-stock/) | **230** | Ejecución final: 7 falsos positivos (223/230, 97 %) |
 
 Hallazgos más relevantes:
-- **Claves de host SSH de fábrica** en `/etc/ssh/`, con `ssh.service` habilitado: todas las
-  unidades comparten la misma identidad SSH.
-- **Contraseña WiFi en claro** del punto de acceso, en `/etc/hostapd/hostapd.conf`.
-- **Escribibles por todos y propiedad de root:** `/root/.bashrc`, `/etc/ssl/private`, los
-  directorios `localauthority` de polkit y los scripts del fabricante en `/mnt/mod/`
-  (incluido su actualizador).
+- **Claves privadas de host SSH de fábrica** en `/etc/ssh/`, con `ssh.service` habilitado. Si
+  todas las unidades se graban con la misma imagen, comparten identidad SSH.
+- **Actualizador del fabricante** que descomprime paquetes en `/` sin verificar ninguna firma,
+  pone permisos 777 a scripts del sistema y desinstala las actualizaciones automáticas.
+- **Escribibles por todos y propiedad de root:** `/root/.bashrc`, `/etc/ssl/private` y los
+  directorios `localauthority` de polkit; y casi toda la partición de aplicaciones del fabricante.
+- **Contraseña WiFi del punto de acceso** escrita en `/etc/hostapd/hostapd.conf` (sale
+  enmascarada en el informe).
 
 ## Reglas de análisis estático (M3)
 
@@ -134,6 +192,8 @@ Lo que se escapa son sobre todo ficheros de directorios que M5 no revisa (`/appc
 `/vendor`, propios de la Miyoo).
 
 ## Triaje con IA (M5, opcional)
+
+![Sección de triaje con IA del dashboard](docs/img/m5-triaje.png)
 
 Con `--ai`, después de las reglas, un modelo de lenguaje:
 - prioriza y explica los hallazgos y marca los posibles falsos positivos, sin cambiar ninguna
@@ -315,7 +375,7 @@ Los tests no necesitan binwalk, firmware real ni conexión (el proveedor de IA s
 
 ```
 firmscope/
-  cli.py            Comando `firmscope analyze`: encadena M1 → M2 → M3 → M6
+  cli.py            Comando `firmscope analyze`: encadena M1 → M2 → M3 → M5 → M6
   ingest.py         M1 · tipo de la entrada y hashes
   disk.py           M2 · tablas de particiones GPT/MBR y extracción por partición
   extract.py        M2 · binwalk, localización del rootfs y lectura segura de ficheros
@@ -341,6 +401,9 @@ scripts/
   reempaquetar_squashfs.py       mete un rootfs modificado en una copia de la imagen
 docs/evidencias/    Ejecuciones reales (índice en su README.md): ficha, salida, informes y capturas
   evaluacion-ciega/   Evaluación con fallos sembrados por Codex
+  revision-externa/   Revisión del proyecto por otra IA
+docs/img/           Capturas del README
+.github/workflows/  Tests automáticos en cada push
 ```
 
 ## Limitaciones
@@ -358,3 +421,22 @@ docs/evidencias/    Ejecuciones reales (índice en su README.md): ficha, salida,
 
 Copia `.env.example` a `.env` y rellena los valores en tu máquina. `.env` nunca se sube
 al repositorio. Solo se usa con `--ai` (ver "Triaje con IA").
+
+## Aviso legal y divulgación
+
+- FirmScope es una herramienta de análisis estático con fines académicos y defensivos. No
+  ejecuta el firmware, no explota nada y no incluye exploits.
+- Solo se ha usado con un volcado de un dispositivo propio y con firmware oficial publicado
+  por el fabricante. Este repositorio no redistribuye ninguna imagen de firmware: las
+  evidencias contienen informes con rutas, metadatos y fragmentos breves, con los secretos
+  enmascarados.
+- Los hallazgos describen la configuración que trae la imagen analizada en una versión
+  concreta. No se han verificado en el dispositivo y pueden estar corregidos en otras
+  versiones.
+- Si eres fabricante o mantenedor de alguno de estos firmware y quieres comentar un
+  hallazgo, abre una *issue* o contacta por GitHub.
+- Analiza solo firmware que tengas derecho a analizar.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Iván Manuel
