@@ -42,3 +42,11 @@ Cada carpeta de ronda incluye la clave de respuestas de Codex (`esperado.json`),
 | `ronda-2/` 20:40 (ai-d) | Reglas + IA, no ciega (M5 se escribió tras ver la clave): 6 de 10 |
 | `ronda-3/` 20:51 | **FirmScope completo, ciega:** 5 de 10 y 0 de 3 señuelos |
 | `m5-fallo-seguro/` | El proveedor de IA falla (503 saturado, 404 modelo retirado, timeout) y el informe se genera igual |
+
+## Revisión externa (`revision-externa/`)
+
+Revisión del repositorio entero por Codex en modo de solo lectura, frente al planteamiento y a
+los requisitos de la entrega. `prompt.md` es el prompt exacto; `2026-11-29-revision-1.md`, la
+primera revisión, que no recibió la memoria (nota provisional 6,8). Los fallos que encontró se
+corrigieron el mismo día (memoria, tablas 1.4 y 3.3). `2026-11-29-revision-2.md` es la segunda,
+con la memoria: nota orientativa 7,6.

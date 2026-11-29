@@ -210,3 +210,34 @@ def test_reparto_por_directorios(rootfs):
 def test_no_enmascara_dos_veces():
     once = ai.redact("seed=123456789")
     assert ai.redact(once) == once
+
+
+def test_correos_enmascarados():
+    text = ai.redact("owner_email=noa.rio@example.invalid\ncontacto: soporte@miyoo.com\n")
+    assert "noa.rio" not in text and "soporte@" not in text
+    assert "n***@example.invalid" in text and "s***@miyoo.com" in text
+
+
+@pytest.mark.parametrize("answer", [
+    {"triaje": "texto", "sugerencias": {"ruta": "/etc/x"}},
+    {"triaje": [{"hallazgo": ["H1"], "prioridad": True}], "sugerencias": [{"ruta": ["/etc/x"], "severidad": ["high"]}]},
+    {"triaje": [None, 3, "H1"], "sugerencias": [{"ruta": {"a": 1}, "severidad": {}}]},
+])
+def test_respuestas_mal_tipadas_no_rompen(rootfs, answer):
+    result = ai.run_ai(CFG, [ctx_for(rootfs)], FINDINGS, transport=fake_gemini(answer))
+    assert result["status"] == "ok"
+    assert result["triage"] == [] and result["suggestions"] == []
+    assert result["discarded"] >= 1
+
+
+def test_cualquier_excepcion_es_fallo_seguro(rootfs):
+    def roto(*a):
+        raise ValueError("inesperado")
+    result = ai.run_ai(CFG, [ctx_for(rootfs)], FINDINGS, transport=roto)
+    assert result["status"] == "error" and "ValueError" in result["error"]
+
+
+def test_timeout_no_numerico_es_error_de_configuracion(tmp_path):
+    with pytest.raises(ai.AIError, match="TIMEOUT"):
+        ai.load_config(env={"FIRMSCOPE_AI_PROVIDER": "gemini", "FIRMSCOPE_AI_MODEL": "m",
+                            "FIRMSCOPE_AI_API_KEY": "k", "FIRMSCOPE_AI_TIMEOUT": "mucho"}, dotenv=tmp_path / "no")

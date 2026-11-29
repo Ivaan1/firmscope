@@ -113,6 +113,8 @@ def test_telnet_con_login_es_alta_y_sin_login_critica(rootfs):
     assert ("/etc/init.d/rcS", Severity.CRITICAL) in found
     assert ("/etc/profile", Severity.HIGH) in found
     assert ("/etc/init.d/S50tel", Severity.HIGH) in found
+    critical = next(f for f in services.servicios_remotos(ctx_for(rootfs)) if f.severity is Severity.CRITICAL)
+    assert critical.cwe == "CWE-306, CWE-319"
 
 
 def test_servicios_no_confunde_nombres_ni_comentarios(rootfs):

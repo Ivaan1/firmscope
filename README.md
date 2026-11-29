@@ -299,7 +299,7 @@ El firmware se trata como **entrada no confiable**:
 ## Tests
 
 ```bash
-pytest              # 135 tests
+pytest              # 141 tests
 pytest -k disk      # solo los de volcados de disco
 ```
 

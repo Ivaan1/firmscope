@@ -165,6 +165,9 @@ gemini-3.8-flash), 129 s. Lo que encontró FirmScope respecto a la línea base (
 
 ### Tercera ronda (ciega): resultado tras abrir la clave
 
+> Código ejecutado: el del commit `ed59262`. La ficha dice `e94655e` con cambios sin commitear
+> porque el commit se hizo después; entre la ejecución y el commit solo cambió documentación.
+
 Codex sembró 10 vulnerabilidades y 3 señuelos (`diff.txt`: 12 rutas nuevas, sobre todo en
 `/appconfigs`, `/vendor`, `/config`, `/etc/ota` y `/var/log`).
 

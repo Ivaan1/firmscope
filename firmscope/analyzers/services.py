@@ -72,8 +72,10 @@ def servicios_remotos(ctx: RootfsContext) -> list[Finding]:
                 seen.add((path, name))
                 severity, why = _SERVICES[name]
                 title = f"Servicio remoto en el arranque: {name}"
+                cwe = ""  # vacío = los CWE de la regla
                 if name in ("telnetd", "utelnetd") and _TELNET_SHELL_RE.search(line[match.end():]):
                     severity = Severity.CRITICAL
+                    cwe = "CWE-306, CWE-319"
                     title = f"Telnet sin autenticación en el arranque: {name} -l sh"
                     why = ("telnetd lanza directamente una shell (normalmente de root) sin pedir usuario "
                            "ni contraseña: cualquiera en la misma red obtiene root (CWE-306).")
@@ -83,6 +85,7 @@ def servicios_remotos(ctx: RootfsContext) -> list[Finding]:
                     description=why,
                     recommendation="Desactivar el servicio por defecto o dejar que el usuario lo active, "
                                    "con credenciales propias de cada dispositivo.",
+                    cwe=cwe,
                 ))
 
     # systemd: un servicio está habilitado si hay un enlace en algún *.wants/

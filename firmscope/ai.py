@@ -14,8 +14,9 @@ M5 añade dos cosas encima de M3, sin sustituirlo:
 
 Seguridad (ver la memoria, sección 4):
 - Desactivado por defecto; se activa con --ai y una clave en `.env` (fuera del repo).
-- Minimización: solo ficheros de texto pequeños, recortados, y con los secretos
-  enmascarados antes de enviarlos (contraseñas, tokens, hashes, claves privadas).
+- Minimización: solo ficheros de texto pequeños, recortados, y con los secretos y datos
+  personales enmascarados antes de enviarlos (contraseñas, tokens, hashes, claves privadas,
+  direcciones de correo).
 - El contenido del firmware es entrada no confiable: va delimitado como dato,
   la respuesta se valida contra un esquema y se descarta lo que no encaje
   (rutas que no se enviaron, hallazgos que no existen, campos desconocidos).
@@ -109,7 +110,10 @@ def load_config(env: dict[str, str] | None = None, dotenv: str | Path = ".env") 
         raise AIError(f"FIRMSCOPE_AI_PROVIDER debe ser uno de {', '.join(PROVIDERS)} (está '{provider}').")
     if not model or not key:
         raise AIError("Faltan FIRMSCOPE_AI_MODEL o FIRMSCOPE_AI_API_KEY (ver .env.example).")
-    timeout = int(merged.get("FIRMSCOPE_AI_TIMEOUT", DEFAULT_TIMEOUT) or DEFAULT_TIMEOUT)
+    try:
+        timeout = int(merged.get("FIRMSCOPE_AI_TIMEOUT", DEFAULT_TIMEOUT) or DEFAULT_TIMEOUT)
+    except ValueError as exc:
+        raise AIError("FIRMSCOPE_AI_TIMEOUT debe ser un número de segundos.") from exc
     return AIConfig(provider, model, key, timeout)
 
 
@@ -127,6 +131,8 @@ _ASSIGN_RE = re.compile(
 )
 _CRYPT_RE = re.compile(r"\$(?:1|2[abyx]?|5|6|y|gy|7)\$[^\s:]+")
 _LONG_TOKEN_RE = re.compile(r"(?<![\w/.-])[A-Za-z0-9+/_=-]{24,}(?![\w/.-])")
+# Correos: se deja ver que hay un correo y su dominio, no a quién pertenece.
+_EMAIL_RE = re.compile(r"(?<![\w.+-])([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 _NOT_SECRET_RE = re.compile(r"^(?:[$%@{<(\[].*|true|false|yes|no|none|null|on|off|\*+|/.*)$", re.IGNORECASE)
 
 
@@ -140,6 +146,7 @@ def redact(text: str) -> str:
 
     text = _ASSIGN_RE.sub(_assign, text)
     text = _CRYPT_RE.sub(lambda m: f"[hash {m.group(0)[:3]} {mask(m.group(0))}]", text)
+    text = _EMAIL_RE.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
     return _LONG_TOKEN_RE.sub(lambda m: f"[{mask(m.group(0))}]", text)
 
 
@@ -356,12 +363,12 @@ def parse_response(text: str, n_findings: int, sent_paths: Iterable[str], flagge
     sent, flagged = set(sent_paths), set(flagged_paths)
     discarded = 0
     triage, seen = [], set()
-    for item in data.get("triaje") or []:
+    for item in _as_list(data.get("triaje")):
         ref = item.get("hallazgo") if isinstance(item, dict) else None
-        m = re.fullmatch(r"H(\d+)", str(ref or ""))
+        m = re.fullmatch(r"H(\d+)", ref) if isinstance(ref, str) else None
         prio = item.get("prioridad") if isinstance(item, dict) else None
         if not m or not 1 <= int(m.group(1)) <= n_findings or ref in seen \
-                or not isinstance(prio, int) or not 1 <= prio <= 5:
+                or isinstance(prio, bool) or not isinstance(prio, int) or not 1 <= prio <= 5:
             discarded += 1
             continue
         seen.add(ref)
@@ -374,8 +381,9 @@ def parse_response(text: str, n_findings: int, sent_paths: Iterable[str], flagge
         })
 
     suggestions = []
-    for item in data.get("sugerencias") or []:
-        if not isinstance(item, dict) or item.get("ruta") not in sent or item.get("severidad") not in SEVERITIES \
+    for item in _as_list(data.get("sugerencias")):
+        if not isinstance(item, dict) or not isinstance(item.get("ruta"), str) or item["ruta"] not in sent \
+                or not isinstance(item.get("severidad"), str) or item["severidad"] not in SEVERITIES \
                 or len(suggestions) >= MAX_SUGGESTIONS:
             discarded += 1  # rutas que no se enviaron: inventadas o inyectadas desde el firmware
             continue
@@ -390,7 +398,15 @@ def parse_response(text: str, n_findings: int, sent_paths: Iterable[str], flagge
             "already_flagged": item["ruta"] in flagged,
         })
     triage.sort(key=lambda t: (t["priority"], t["finding"]))
+    for key in ("triaje", "sugerencias"):
+        if key in data and not isinstance(data[key], list):
+            discarded += 1
     return {"triage": triage, "suggestions": suggestions, "discarded": discarded}
+
+
+def _as_list(value: object) -> list:
+    """Un campo de la respuesta que debería ser una lista; cualquier otra cosa cuenta como vacía."""
+    return value if isinstance(value, list) else []
 
 
 # --------------------------------------------------------------------------
@@ -417,4 +433,6 @@ def run_ai(cfg: AIConfig, contexts: list[RootfsContext], findings: list[Finding]
         result |= parse_response(text, result["sent"]["findings"], [f.path for f in files], [f.path for f in findings])
     except AIError as exc:
         result["status"], result["error"] = "error", str(exc)[:500]
+    except Exception as exc:  # noqa: BLE001 - fallo seguro: M5 nunca impide escribir el informe
+        result["status"], result["error"] = "error", f"Error inesperado en M5: {type(exc).__name__}: {exc}"[:500]
     return result
