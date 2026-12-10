@@ -11,7 +11,7 @@ estático asociadas a debilidades CWE y, si se le pide, un triaje con IA. El res
 informe en JSON, Markdown y un dashboard HTML, con cada hallazgo trazado: regla, CWE,
 severidad, ruta dentro del firmware y evidencia.
 
-> **In English.** FirmScope is a static security analyzer for the firmware of cheap handheld
+> FirmScope is a static security analyzer for the firmware of cheap handheld
 > game consoles. It extracts the embedded Linux root filesystem from a firmware image or a
 > raw microSD dump without executing anything, runs 8 CWE-mapped rules (hard-coded
 > credentials, exposed services, unsafe permissions, embedded private keys, insecure
